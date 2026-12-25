@@ -174,13 +174,13 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 
 | 产物 | 大小 | sha256 |
 |---|---|---|
-| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `f1ac47ff4bba282a1a72d7216b0ed3abf011d8b0a1af8ac07a4f5895921bdb6c` |
-| `initramfs.cpio.gz` | 1,328,473 B | `0caa0c8fc7b91ca1d94cba6f01dc46832177ffacd6b097a9e256ac444b2cce12` |
+| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `62027386fa9de3ed38709483723db061643bb9516ef93aa503b8a77ddd939351` |
+| `initramfs.cpio.gz` | 1,328,758 B | `8270cdcb0016f9ca108b62b708056ee51bfaf8676bf08c077c19683ad1ffaaec` |
 | `ubuntu-26.10-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `522898fe04b48bd14d97aca2b23d0e9d4973806ed35b258a5dcd404e9aa0f5ac` |
 | `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
 | 设备当前 boot 备份 `work/xp11h-current-boot-32M.bin` | 33,554,432 B | `3b277b0092e042a0698282b37f536d35d25cce9d78e61737f86a1a8145a4ce7f` |
 
-- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,276,271 B）+ DTB 51,268 B + initramfs 1,328,473 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
+- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,276,271 B）+ DTB 51,268 B + initramfs 1,328,758 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
 - **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；**首次启动自动装系统**：若 `/cache/xp11h-rootfs.img.gz` 存在，先把它解压写入 `/dev/mmcblk0p37`（userdata）并删掉 cache 中的镜像（只写一次），然后挂载 `/dev/mmcblk0p37` 并 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
 - **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 26.10 (Stonking Stingray) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
 
@@ -226,14 +226,22 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 - `mtu3 11201000.usb: supply vbus not found, using dummy regulator` → mtu3 正常 probe；`UDC 'mtu3' registered`；`configfs-gadget.g1 ... MAC ...`；`mtu3 11201000.usb: gadget (high-speed) pullup D+`；`usb0 ... UP` → **gadget 侧完全正常**，vbus 修复生效。
 - 但 host 侧仍枚举不到设备。检查本机 WSL 内核树发现：基础树在 series 应用前就已经带了 `phy: mediatek: tphy: Add software role switching` 提交，应用 `patches/0060` 时被 `patch` 识别为已应用而**反向删除**（commit `3acebc0f8` 显示 `1 file changed, 155 deletions(-)`），导致 MT6771 必需的 T-PHY 软件角色切换（`mediatek,software-role-switch`，设置 P2C FORCE/IDDIG 等测试模式寄存器）实际缺失，PHY 没有把 D+/D- 真正路由到 Type-C 口。已在本地树 `git revert 3acebc0f8` 恢复该 155 行代码并重编 Image。**仓库中的 `patches/0060` 本身是正确的**，只是本机构建树的基础提交重复包含它；用干净 6.12 树按 series 应用不会出现此问题。
 - `/cache/xp11h-rootfs.img.gz` 在主线启动时已不存在（Android 在重启前清理/或 cache 未持久化），所以 initramfs 找不到镜像，p37 挂载的是旧 Android userdata（UUID 57f8f4bc…，无 /sbin/init）。现改为：**在 Android 中把 rootfs gz 放到 `/data/xp11h-rootfs.img.gz`**，initramfs 以只读挂载旧 userdata（QFMT_V2 已生效），把 gz 复制到 tmpfs（RAM 640 MiB），卸载旧 userdata，再解压写入 `/dev/mmcblk0p37`，完成后 `switch_root`。
-- 新 boot 镜像（含 tphy 软件角色切换 + 从 /data 装系统的 initramfs）sha256 见上表（f1ac47ff…）；DTB 仍为 51,268 B；LK 校验通过。
+- 新 boot 镜像（含 tphy 软件角色切换 + 从 /data 装系统的 initramfs）sha256 见上表（62027386…）；DTB 仍为 51,268 B；LK 校验通过。
 - 下一步：回 Android 后把 rootfs 重新推到 `/data/xp11h-rootfs.img.gz`，刷此 boot，主机侧应能看到 RNDIS 设备并自动通过 DHCP 获得 10.42.66.100，随后 `ssh root@10.42.66.66`（密码 12345）验证显示/触控/构建桌面版 Ubuntu 26.10。
 
 ### 7.8 第四次构建：恢复 tphy 软件角色切换 + initramfs 内置 DHCP
 
 - 本机 WSL 树恢复 patch 0060 后重新编译 Image（`drivers/phy/mediatek/phy-mtk-tphy.c` 含 155 行软件角色切换代码，`mediatek,software-role-switch` 生效）。
 - initramfs 增加静态 aarch64 小程序 `xp11h-udhcpd`（源码 `scripts/xp11h-udhcpd.c`），在 usb0 上应答 DHCPDISCOVER/REQUEST，主机在 initramfs 阶段即可自动获得 `10.42.66.100/24`（网关/DNS 10.42.66.66）；进入 Ubuntu 后由 systemd-networkd 的 DHCPServer 接管。
-- 最新 boot 镜像 sha256 = `f1ac47ff4bba282a1a72d7216b0ed3abf011d8b0a1af8ac07a4f5895921bdb6c`（initramfs 因加入 udhcpd 增至 1,328,473 B，sha256 `0caa0c8f…`），已复制到 `D:\刷机\seewo_xp11h平板\boot_xp11h_fix.img` 便于 SP Flash Tool 选择。
+- 最新 boot 镜像 sha256 = `62027386fa9de3ed38709483723db061643bb9516ef93aa503b8a77ddd939351`（initramfs 因加入 udhcpd 增至 1,328,473 B，sha256 `0caa0c8f…`），已复制到 `D:\刷机\seewo_xp11h平板\boot_xp11h_fix.img` 便于 SP Flash Tool 选择。
+
+### 7.9 第五次修正：Windows 把 RNDIS gadget 识别成 ADB 设备
+
+- 第四版 boot 启动后主机侧确实枚举到了 USB 设备，但 Windows 加载的是 `Android ADB Interface`（`USB\VID_0E8D&PID_201C\XP11H-NET`），原因是沿用了联发科 VID/PID `0e8d:201c`，Windows 将其匹配为 ADB 设备而不是网卡。
+- initramfs 的 configfs gadget 改为 `idVendor=0x1d6b`、`idProduct=0x0104`、`bDeviceClass=0xEF/0x02/0x01`，并配置 Microsoft OS Descriptor：`os_desc/use=1`、`b_vendor_code=0xcd`、`qw_sign=MSFT100`、`functions/rndis.usb0/os_desc/interface.rndis/compatible_id=RNDIS`、`sub_compatible_id=5162001`、`ln -s configs/c.1 os_desc`。Windows 应匹配 `USB\MS_COMP_RNDIS&MS_SUBCOMP_5162001` 并加载自带 RNDIS 6.0 驱动（`Remote NDIS Compatible Device`）。
+- 最新 boot 镜像 sha256 见上表（62027386…），已同步到 `D:\刷机\seewo_xp11h平板\boot_xp11h_fix.img`。
+- Ubuntu 26.10 rootfs 同步优化：改为 2.5 GiB ext4 镜像（首启 `xp11h-grow-root.service` 扩到 108 GiB，首次写入从 ~170 秒降到 ~50 秒），并新增 `xp11h-save-logs.service/.timer`（每 30 秒把 Ubuntu 的 dmesg/journal 写入 expdb 分区，便于从 Android 读取）。
+- 关于屏幕上的 `amba d810000/d910000/da10000/db10000.cpu-debug: deferred probe pending`：这是 4 个 A73 大核的 ARM CoreSight CPU debug 调试组件未 probe，不是 CPU 故障；`cpu0: failed to get proc regulator` 是尚未添加 CPU OPP/供电节点（cpufreq 未启用），不影响运行。文字登录界面是因为当前 rootfs 仅是最小验证镜像；后续装 Phosh 触屏桌面。
 
 ## 8. 尚未上机验证 / 下一步
 
