@@ -24,11 +24,15 @@ ROOTDEV=${ROOTDEV:-/dev/mmcblk0p37}
 OUT=build/xp11h/initramfs.cpio.gz
 NET=1
 
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+DHCPD=${DHCPD:-/home/steven/xp11h-tools/xp11h-udhcpd}
+
 while [ $# -gt 0 ]; do
   case $1 in
     --busybox) BUSYBOX=$2; shift 2 ;;
     --rootdev) ROOTDEV=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
+    --dhcpd) DHCPD=$2; shift 2 ;;
     --no-net) NET=0; shift ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
@@ -43,6 +47,15 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T"/{bin,sbin,dev,proc,sys,tmp,etc,newroot,mnt}
 cp "$BUSYBOX" "$T/bin/busybox"
 chmod 755 "$T/bin/busybox"
+# optional tiny DHCP server for the RNDIS interface (static aarch64)
+if [ ! -x "$DHCPD" ] && [ -f "$HERE/xp11h-udhcpd.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null; then
+  aarch64-linux-gnu-gcc -O2 -static -o "$T/bin/xp11h-udhcpd" "$HERE/xp11h-udhcpd.c"
+  DHCPD="$T/bin/xp11h-udhcpd"
+fi
+if [ -x "$DHCPD" ]; then
+  cp "$DHCPD" "$T/bin/xp11h-udhcpd"
+  chmod 755 "$T/bin/xp11h-udhcpd"
+fi
 for a in sh ls cat echo mount umount sleep reboot poweroff dmesg free \
          grep head tail sed awk mkdir mknod date uname dd hexdump \
          ifconfig route telnetd ps kill ln chmod switch_root find \
@@ -125,6 +138,10 @@ if [ "$NET" = 1 ]; then
   ifconfig usb0 10.42.66.66 netmask 255.255.255.0 up 2>/dev/null || \\
     ifconfig usb0 10.42.66.66 up 2>/dev/null
   echo "usb0: \$(ifconfig usb0 2>/dev/null | head -3 | tr '\\n' ' ')"
+  if [ -x /bin/xp11h-udhcpd ]; then
+    /bin/xp11h-udhcpd usb0 >/dev/null 2>&1 &
+    echo "xp11h-udhcpd: started on usb0 (10.42.66.100)"
+  fi
   telnetd -l /bin/sh -p 23 2>/dev/null && echo "telnetd: port 23"
   telnetd -l /bin/sh -p 2323 2>/dev/null && echo "telnetd: port 2323"
 fi
