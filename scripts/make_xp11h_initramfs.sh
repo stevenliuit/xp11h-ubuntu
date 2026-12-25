@@ -67,6 +67,7 @@ mkdir -p /dev/pts /dev/shm /sys/kernel/config /sys/kernel/debug
 mount -t devpts devpts /dev/pts 2>/dev/null
 mount -t tmpfs none /dev/shm 2>/dev/null
 mount -t debugfs none /sys/kernel/debug 2>/dev/null
+mount -t tmpfs -o size=640m tmpfs /tmp 2>/dev/null
 
 echo ""
 echo "=== XP11H-INITRAMFS-START ==="
@@ -90,7 +91,7 @@ dump_log() {
   echo "=== XP11H-INITRAMFS LOG SNAPSHOT: \$_tag ===" >> /tmp/dmesg.txt
   echo "=== UDC: \$(ls /sys/class/udc 2>/dev/null | tr '\\n' ' ') ===" >> /tmp/dmesg.txt
   echo "=== USB0: \$(ifconfig usb0 2>/dev/null | head -3 | tr '\\n' ' ') ===" >> /tmp/dmesg.txt
-  echo "=== CACHE: \$(ls -l /cache 2>/dev/null | tr '\\n' ' ') ===" >> /tmp/dmesg.txt
+  echo "=== ROOTDEV: \$ROOTDEV ===" >> /tmp/dmesg.txt
   dd if=/tmp/dmesg.txt of=/dev/mmcblk0p4 bs=4096 2>/dev/null
   sync
 }
@@ -129,35 +130,34 @@ if [ "$NET" = 1 ]; then
 fi
 dump_log "after-net"
 
-# First-boot provisioning: if a rootfs image was staged on /cache
-# (xp11h-rootfs.img.gz, written from Android before flashing boot), write it
-# to the userdata partition once, then remove it from /cache so subsequent
-# boots go straight to switch_root.
-CACHE=/dev/mmcblk0p36
+# First-boot provisioning: the Android rootfs staged the Ubuntu image as
+# /xp11h-rootfs.img.gz inside userdata (mmcblk0p37) before flashing boot.
+# Mount the old userdata read-only, copy the gzip into the tmpfs /tmp (RAM),
+# unmount it, then overwrite mmcblk0p37 with the decompressed 8 GiB image.
+# Using /data keeps the file visible even if Android cleans /cache on boot.
+ROOTDEV="$ROOTDEV"
 i=0
-while [ ! -b "\$CACHE" ] && [ \$i -lt 10 ]; do sleep 1; i=\$((i + 1)); done
-mkdir -p /mnt/cache
-if mount -t ext4 -o ro "\$CACHE" /mnt/cache 2>/dev/null; then
-  if [ -f /mnt/cache/xp11h-rootfs.img.gz ]; then
-    echo "=== XP11H-INITRAMFS: writing /cache/xp11h-rootfs.img.gz -> \$ROOTDEV ==="
-    gzip -dc /mnt/cache/xp11h-rootfs.img.gz | dd of="\$ROOTDEV" bs=1M 2>/dev/null
+while [ ! -b "\$ROOTDEV" ] && [ \$i -lt 60 ]; do sleep 1; i=\$((i + 1)); done
+mkdir -p /mnt/oldroot
+if mount -t ext4 -o ro "\$ROOTDEV" /mnt/oldroot 2>/dev/null; then
+  if [ -f /mnt/oldroot/xp11h-rootfs.img.gz ]; then
+    echo "=== XP11H-INITRAMFS: copying /xp11h-rootfs.img.gz to RAM ==="
+    cp /mnt/oldroot/xp11h-rootfs.img.gz /tmp/xp11h-rootfs.img.gz
+    umount /mnt/oldroot
     sync
+    echo "=== XP11H-INITRAMFS: writing rootfs image -> \$ROOTDEV ==="
+    gzip -dc /tmp/xp11h-rootfs.img.gz | dd of="\$ROOTDEV" bs=1M 2>/dev/null
+    sync
+    rm -f /tmp/xp11h-rootfs.img.gz
     echo "=== XP11H-INITRAMFS: rootfs image written ==="
     dump_log "after-rootfs-write"
-  fi
-  umount /mnt/cache
-  if mount -t ext4 -o rw "\$CACHE" /mnt/cache 2>/dev/null; then
-    rm -f /mnt/cache/xp11h-rootfs.img.gz
-    sync
-    umount /mnt/cache
+  else
+    umount /mnt/oldroot
   fi
 fi
 
 # Wait for the Linux rootfs partition (userdata, mmcblk0p37; devtmpfs node,
 # not the Android /dev/block/by-name symlink which does not exist here).
-ROOTDEV="$ROOTDEV"
-i=0
-while [ ! -b "\$ROOTDEV" ] && [ \$i -lt 60 ]; do sleep 1; i=\$((i + 1)); done
 if [ -b "\$ROOTDEV" ]; then
   mkdir -p /newroot
   if mount -t ext4 -o rw "\$ROOTDEV" /newroot 2>/dev/null; then
