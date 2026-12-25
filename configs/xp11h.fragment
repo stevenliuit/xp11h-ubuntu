@@ -1,0 +1,17 @@
+# Seewo XP11H (XP11 / tb8788p1_64_bsp, MT6771/MT8788) additions.
+#
+# Merge on top of configs/t1100.fragment:
+#   defconfig + configs/t1100.fragment + configs/xp11h.fragment
+#
+# The two boards share the SoC, display pipeline (mediatek-drm/DSI0),
+# MT6358 + MT6370 PMIC setup and PWM backlight options from t1100.fragment.
+# XP11H differs in the two peripheral drivers that are board specific:
+#
+#   - panel: direct 4-lane MIPI-DSI Himax HX8279D LCM (panel-seewo-xp11h)
+#     instead of the IT6112 bridge + BOE panel;
+#   - touch: Goodix GT9110 at i2c0 0x5d instead of Himax HX83102E at 0x48.
+#     arm64 defconfig builds GOODIX=m, which is useless without /lib/modules,
+#     so force it built-in.
+
+CONFIG_DRM_PANEL_SEEWO_XP11H=y
+CONFIG_TOUCHSCREEN_GOODIX=y
