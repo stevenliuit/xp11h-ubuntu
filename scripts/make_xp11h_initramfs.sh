@@ -113,7 +113,9 @@ fi
 # (xp11h-rootfs.img.gz, written from Android before flashing boot), write it
 # to the userdata partition once, then remove it from /cache so subsequent
 # boots go straight to switch_root.
-CACHE=/dev/block/mmcblk0p36
+CACHE=/dev/mmcblk0p36
+i=0
+while [ ! -b "\$CACHE" ] && [ \$i -lt 10 ]; do sleep 1; i=\$((i + 1)); done
 mkdir -p /mnt/cache
 if mount -t ext4 -o ro "\$CACHE" /mnt/cache 2>/dev/null; then
   if [ -f /mnt/cache/xp11h-rootfs.img.gz ]; then
@@ -130,7 +132,8 @@ if mount -t ext4 -o ro "\$CACHE" /mnt/cache 2>/dev/null; then
   fi
 fi
 
-# Wait for the Linux rootfs partition (userdata, mmcblk0p37).
+# Wait for the Linux rootfs partition (userdata, mmcblk0p37; devtmpfs node,
+# not the Android /dev/block/by-name symlink which does not exist here).
 ROOTDEV="$ROOTDEV"
 i=0
 while [ ! -b "\$ROOTDEV" ] && [ \$i -lt 60 ]; do sleep 1; i=\$((i + 1)); done
