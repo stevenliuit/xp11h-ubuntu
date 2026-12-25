@@ -1,0 +1,165 @@
+# Seewo XP11H (MT6771 / MT8788) — порт mainline-ядра
+
+> 中文版本。本篇记录把 `t1100-ubuntu` 的 mainline 6.12 移植到 **希沃 XP11（XP11H）学习平板** 的硬件依据、内核改动、构建方法和尚未上机验证的部分。
+
+## 1. 目标设备
+
+| 项目 | 值 |
+|---|---|
+| 机型 | `ro.product.model=XP11`，`ro.product.device=tb8788p1_64_bsp`，`ro.product.brand=seewo` |
+| SoC | MediaTek MT6771 / MT8788（与 T1100 同 SoC 平台，12 nm，Mali-G72 MP3） |
+| 内存 | 8 GiB LPDDR4X（Android `MemTotal: 8037516 kB`；stock live DT `memory reg = <0 0x40000000 2 0>`，实际由 LK 重写） |
+| 出厂系统 | Android 10 GSI（LineageOS 17.1），内核 `4.4.146`，`androidboot.dtbo_idx=0` |
+| 序列号（测试机） | `HRXP11H001025823200823` |
+| 连接方式 | adb + root（`su -c`） |
+
+依据文件（均为本机实测，不是猜的）：
+
+- `work/stock/xp11h-orig-dtbo.img` 第 0 项反编译：`work/dts/xp11h-orig-dtbo-0.dts`
+- stock Android 运行中的合并设备树：`work/dts/seewo-xp11h-live.dts`（`/proc/device-tree`）
+- stock 内核 ELF（带 kallsyms）：`~/seewo/xp/xp11h-kernel.elf`，符号表 `xp11h.nm`
+- expdb/LK 日志：`work/expdb2.out`、`work/lkctx.out`
+- 模拟执行 stock LCM 驱动得到的初始化序列：`work/lcm_init_table.txt`、`work/lcm_pairs.txt`
+
+## 2. 与 Fplus T1100 的关键差异
+
+| 部件 | T1100 | Seewo XP11H |
+|---|---|---|
+| 面板 | BOE TV110XUM-LB2（1600×2176），经 ITE IT6112 桥接（i2c3 0x56/0x5e） | **直连 MIPI-DSI0** 的 10.1" 1200×1920 HX8279D（Himax DDIC，chip id 0x8279） |
+| LCM 驱动名 | 厂商桥接驱动 | stock 选中 `fx_hx8279_qunchuang_wuxga_101`（preloader bootarg 里的 `pf123_xy_hx8279d_auo_wuxga_ips_101` 被 LK 覆盖） |
+| 面板 GPIO | DVDD 55、RST 45、STBY 44、EXT_PWR 175、BL_EN 56 | `gpio_lcm_pwr_en` **158**、`gpio_lcm_pwr` **169**、`gpio_lcm_rst` **45**、TE 44；无 BL_EN 属性 |
+| 背光 | DISP_PWM + GPIO56 使能 | **DISP_PWM 通道 0**（`pwm0` @0x1100e000），`led_mode=5`，`pwm_config=<0 1 0 0 0>`，未发现独立使能 GPIO |
+| 触控 | Himax HX83102E @ i2c0 0x48，RST 158，AVDD 开关 163 | **Goodix GT9110**（vendor 驱动 `gt9xx`，配置串 `GT9110P_*`）@ **i2c0 0x5d**，EINT **GPIO1**，RST **GPIO2**，`vtouch-supply = MT6358 VLDO28`（2.8 V），无 AVDD 开关 GPIO |
+| 副 PMIC | MT6370 @ i2c5 0x34，IRQ GPIO10 | 同样是 **MT6370 @ i2c5 0x34，IRQ GPIO10**，带 DSV（`vpos`/`vneg`） |
+| PMIC 中断 | GPIO182 | GPIO182（live DT `pmic_irq: interrupts = <0xb6 4 0xbe 0>`） |
+| i2c3 | IT6112 + IT66121 HDMI | **NFC @ 0x08**（没有 IT6112） |
+| i2c1 | ICM-42607 @0x68 + STK3338 @0x57 | sensors：alsps @0x49、gsensor @0x68、gyro @0x69、msensor @0x30（暂未接驱动） |
+| i2c6 | SGM41513 充电 IC | slave_charger @0x4b + speaker_amp @0x34 |
+| 电池 | 双电芯 8 Ah | 暂未移植（stock 电池曲线与 T1100 不同） |
+| Wi-Fi/BT/音频/相机 | 已移植 | 未开始（CONSYS/MT6631 与音频 machine driver 未在本板验证） |
+
+> 注意：`xp11h-orig-dtbo-0.dts` 里同时含有 `es,es6311...`、`lcm@0`、`ite166121_hdmi@0` 等节点，那是通用 ODM DTBO 模板；真正生效的 LCM 由 stock LK 读 chip id 后选为 `fx_hx8279_qunchuang_wuxga_101`（见 `work/expdb2.out`：`zt qunchuang lcm id=20 chip_id = 8279` / `we will use lcm: fx_hx8279_qunchuang_wuxga_101`）。
+
+## 3. 面板（Himax HX8279D）逆向结果
+
+### 3.1 时序与模式
+
+来自 stock `lcm_get_params`（`0xffffff80085f14c4`，与 `lcm_init` 同一 LCM 驱动）：
+
+- 分辨率 1200×1920，物理尺寸 137×217 mm，4 lane，RGB888，`dsi.mode = 2`（`SYNC_EVENT_VDO_MODE`）
+- `hsa=24, hbp=60, hfp=80` → htotal = 1364
+- `vsa=2, vbp=10, vfp=14` → vtotal = 1946
+- `PLL_CLOCK = 460`（厂商值，按对应像素时钟折算约 57.8 Hz）
+- mainline 采用 60 Hz 整：`1364 × 1946 × 60 = 159,260,640 Hz`，即 `.clock = 159261 kHz`
+
+### 3.2 上电/复位时序
+
+模拟执行 stock `lcm_init`（`0xffffff80085f1570`）得到（`work/emu_lcm.out`）：
+
+```
+pwr_en(GPIO158)=0, pwr(GPIO169)=0
+pwr_en=1, pwr=1
+delay 40 ms
+rst(GPIO45)=1 → 5 ms → rst=0 → 10 ms → rst=1      # 复位低有效：高(释放)→低(复位)→高(释放)
+DSI: 0x10 0x00，delay 20 ms
+     … 92 条 {寄存器, 值} 短写，每条后 1 ms …
+     0x11 0x00，delay 120 ms
+     0x29 0x00，delay 20 ms
+```
+
+完整 96 条表见 `work/lcm_pairs.txt`，已写入驱动 `drivers/gpu/drm/panel/panel-seewo-xp11h.c` 的 `xp11h_panel_on_cmds[]`。所有写都是 DCS short write 1 参数（data type 0x15，`mipi_dsi_dcs_write_buffer()` 传 2 字节即可得到同样类型）。
+
+### 3.3 驱动实现
+
+新增 `drivers/gpu/drm/panel/panel-seewo-xp11h.c`（compatible `seewo,xp11h-hx8279d`，Kconfig `CONFIG_DRM_PANEL_SEEWO_XP11H`）：
+
+- `prepare()`：可选 `vpos`/`vneg` 调压器使能（MT6370 DSV）→ 2 ms → GPIO 上电/复位序列 → 发送 96 条初始化表（含表内延时）
+- `unprepare()`：`0x28` 关显示、`0x10` 进睡眠、1–2 ms → 复位拉低、关 GPIO、关 DSV
+- `get_modes()`：1200×1920@60，137×217 mm，8 bpc
+- `dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM`（内核走 `SYNC_EVENT_MODE`，与 stock `mode=2` 一致，**不设** `VIDEO_SYNC_PULSE`）
+- 面板节点挂在 `&dsi0` 下（`panel@0`，`port/panel_in <-> dsi_out`），由 `mediatek-drm` 自动找到并 attach
+
+## 4. 触控（Goodix GT9110）
+
+- stock live DT：`/i2c@11007000/cap_touch@5d`（`mediatek,cap_touch`，绑定 vendor `gt9xx`），`/sys/bus/i2c/devices/0-005d` 存在
+- 输入设备 `mtk-tpd`：`ABS_X` 0..1200、`ABS_Y` 0..1920，5 点，`INPUT_PROP_DIRECT`
+- stock `/proc/gt9xx_config` 有 186 字节配置（init 值与 real 值），驱动字符串含 `GT9110P_4020_V1/V2/DZ/SX`
+- GPIO：EINT **GPIO1**（live DT pinctrl `eint@0`），RST **GPIO2**（`rstoutput0/1`）；`vtouch-supply` = MT6358 `vldo28`
+- mainline `goodix` 驱动（`CONFIG_TOUCHSCREEN_GOODIX=y`）绑 `goodix,gt9110` @0x5d：
+  - `irq-gpios = <&pio 1 GPIO_ACTIVE_HIGH>`，`reset-gpios = <&pio 2 GPIO_ACTIVE_HIGH>`（驱动逻辑里 0=拉低复位、1=释放）
+  - `interrupts-extended = <&pio 1 IRQ_TYPE_EDGE_FALLING>`
+  - `AVDD28-supply` 与 `VDDIO-supply` 都指向 `&mt6358_vldo28_reg`（本板只有一路 touch 供电）
+  - `touchscreen-size-x = 1200`，`touchscreen-size-y = 1920`
+- mainline 驱动探测到芯片 ID 后会自动匹配 `gt911` 类配置（186 字节）；如果 rootfs 放 `/lib/firmware/goodix_9110_cfg.bin` 会下发厂商配置，没有该文件时驱动也会回读芯片内配置继续工作。
+
+## 5. 电源、背光与其它
+
+- MT6358：`VDRAM2`、`VBIF28`、`VAUX18`、`VIO28`、`VAUD28` 设为 `regulator-always-on`（与 T1100 相同的保护，避免 `regulator_late_cleanup()` 关掉 DRAM/接口电源）；`vsys-*` 供电树照抄 T1100。
+- MT6370：只描述 `regulators` 子节点（`dsvbst`、`dsvpos`、`dsvneg`、`vibldo`），不给 charger/TCPC 建子节点，避免在未确认充电曲线前触发充电。
+- 背光：`pwm-backlight`，`pwms = <&pwm0 0 500000>`（`pwm0` 即 `pwm@1100e000` `mediatek,mt8183-disp-pwm`），`brightness-levels = <0 1023>`，`default-brightness-level = <576>`，无 `enable-gpios`。
+- 存储：`&mmc0`（MSDC0，8-bit，HS400，`vmmc = VEMC`，`vqmmc = VIO18`），pinctrl 状态与 T1100 参考端口一致。
+- SCP 保持关闭（删掉 `memory-region` 引用，不占 0x50000000 静态保留内存）；LK 兼容层里已有 `compatible = "mediatek,scp"` 的 inert 节点。
+- 未包含：USB gadget/role-switch、Wi-Fi/CONSYS、音频、传感器、相机、电池/充电、microSD、按键（音量键）、NFC。
+
+## 6. 内核改动与 LK 兼容层
+
+| 文件 | 说明 |
+|---|---|
+| `patches/0083-drm-panel-add-Seewo-XP11H-HX8279D-panel-driver.patch` | 新增 panel 驱动、Kconfig、Makefile |
+| `patches/0084-arm64-dts-mediatek-add-Seewo-XP11H-MT6771-board.patch` | 新增 `mt6771-seewo-xp11h.dts`、`mt6771-seewo-xp11h-lk-compat.dtsi`、DTS Makefile |
+| `configs/xp11h.fragment` | 在 `configs/t1100.fragment` 之上追加 `CONFIG_DRM_PANEL_SEEWO_XP11H=y`、`CONFIG_TOUCHSCREEN_GOODIX=y` |
+
+`patches/series` 末尾新增 0083、0084（现有 0081/0082 两个 vcodec 实验补丁不在 series 中，编号跳过以免重名）。
+
+LK 兼容层由 `tools/lk/gen-lk-compat-dtsi.py` 针对 **XP11H 自己的 dtbo 第 0 项** 生成，提供 XP11H overlay 的 `__fixups__` 所需的全部 `__symbols__` 目标（`pio`、`i2c*`、`touch`、`mt6370_*`、`main_pmic`、`keypad` 等），并把 `chosen`/`odm`/`gpio@10005000` 映射到真实节点。
+
+## 7. 构建与验证结果
+
+本机 WSL（Ubuntu 24.04，`aarch64-linux-gnu-gcc`）里以 `~/seewo/linux-6.12.114` 为树、`~/seewo/out-t1100` 为输出目录完成验证：
+
+```sh
+# 1) 应用 series（或使用现成的 T1100 树 + 083/084 补丁）
+scripts/kconfig/merge_config.sh -m -O out out/.config configs/xp11h.fragment
+make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j16 Image
+make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- mediatek/mt6771-seewo-xp11h.dtb
+```
+
+仓库远程构建脚本（在 build-хост 上完整构建，含全部 dtbs）：
+
+```sh
+FRAGMENT=$PWD/configs/t1100.fragment \
+EXTRA_FRAGMENTS=$PWD/configs/xp11h.fragment \
+scripts/build-kernel-remote.sh
+```
+
+实际结果：
+
+- `mt6771-seewo-xp11h.dtb`：**50,810 字节**（`DTC` 通过；只有 `__symbols__/gpio` 的 dtc `gpios_property` 警告，和 T1100 兼容层同类）
+- `arch/arm64/boot/Image`：**50,031,104 字节**，`panel-seewo-xp11h.o` 无警告编译链接
+- `.config` 已含：`CONFIG_DRM_PANEL_SEEWO_XP11H=y`、`CONFIG_TOUCHSCREEN_GOODIX=y`、`CONFIG_MFD_MT6370=y`、`CONFIG_REGULATOR_MT6370=y`、`CONFIG_PWM_MTK_DISP=y`、`CONFIG_BACKLIGHT_PWM=y`
+- LK 校验（`refs/pennyos-lk/check-lk-dtb.py`，输入为我们的 DTB + `work/stock/xp11h-orig-dtbo.img` + `work/dts/seewo-xp11h-live.dts`，13 个 XP11H mblock 区间通过 `LK_EXTRA_RES` 传入）：
+
+```
+  ok   vendor dtbo overlay applies
+  ok   merged size 84470 <= 524288 (DTB_MAX_SIZE)
+  ok   /chosen/bootargs exists
+  ok   /memory exists
+  ok   node with compatible "mediatek,scp" exists
+  ok   /reserved-memory exists
+  ok   /odm/led@6 (LK backlight config) present after overlay
+  ok   /gpio@10005000 gpio_init_default present after overlay
+  ok   loaded 13 LK mblock reservations (live tree + LK_EXTRA_RES)
+RESULT: LK should accept this DTB
+```
+
+## 8. 尚未上机验证 / 下一步
+
+**没有刷机，也没有对设备做任何写入。** 以下都只是静态验证结果，需要在获得机主明确同意并做好备份后用 boot.img 实测：
+
+1. 显示：先验证 `SYNC_EVENT` 模式 + `LPM`/`NON_CONTINUOUS` 这套 DSI flags 是否与 HX8279D 兼容；若黑屏/花屏，按 stock 参数尝试调整 flags（如加 `VIDEO_SYNC_PULSE`、改回像素时钟 460 MHz 对应值）并读 ramoops/pstore。
+2. MT6370 DSV：确认 `vpos`/`vneg` 实际电压与上电时序；若面板不需要外部 DSV 或时序冲突，可把面板节点的 `vpos-supply`/`vneg-supply` 去掉（驱动已按可选处理）。
+3. 背光：确认 `pwm_config=<0 1 0 0 0>` 是否等价于 DISP_PWM 通道 0 / 周期 500000 ns，以及背光供电是否确实跟随 LCM 电源（本板无 BL_EN 属性）。
+4. 触控：验证 GT9110 的 ID 读取、触发方式（当前 `EDGE_FALLING`）、坐标方向，以及是否需要把 stock `/proc/gt9xx_config` real 值保存为 `/lib/firmware/goodix_9110_cfg.bin`。
+5. 后续外设：USB RNDIS gadget（需要参考 T1100 的 `ssusb/u2port0` 与 MT6370 OTG），PMIC 按键/音量键，eMMC rootfs 启动，然后才是 Wi-Fi/CONSYS、音频、传感器、电池充放电。
+6. 刷机前必须备份 `boot_a`、`dtbo_a`、`vbmeta_a`、`seccfg` 等分区，只替换 boot 分区中的 kernel+DTB，不碰 `preloader`/`lk`/`tee`/`nvram`/`md1img`；未经明确许可不要写入设备。
