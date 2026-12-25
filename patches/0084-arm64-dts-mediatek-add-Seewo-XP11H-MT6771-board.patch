@@ -1,4 +1,4 @@
-From bd349f74829de5b30fd57ddd0a16e618578e9a64 Mon Sep 17 00:00:00 2001
+From e3c391903655195cb9fe5dc9eef1ad0e3e8461ab Mon Sep 17 00:00:00 2001
 From: xp11h-port <xp11h-port@localhost>
 Date: Fri, 25 Dec 2026 15:12:20 +0800
 Subject: [PATCH] arm64: dts: mediatek: add Seewo XP11H (MT6771) board
@@ -29,8 +29,8 @@ camera, charger) are not yet tested on hardware.
 ---
  arch/arm64/boot/dts/mediatek/Makefile         |   1 +
  .../mt6771-seewo-xp11h-lk-compat.dtsi         | 220 +++++++++
- .../boot/dts/mediatek/mt6771-seewo-xp11h.dts  | 419 ++++++++++++++++++
- 3 files changed, 640 insertions(+)
+ .../boot/dts/mediatek/mt6771-seewo-xp11h.dts  | 418 ++++++++++++++++++
+ 3 files changed, 639 insertions(+)
  create mode 100755 arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h-lk-compat.dtsi
  create mode 100755 arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
 
@@ -274,10 +274,10 @@ index 000000000..e0e4b23ca
 +};
 diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
 new file mode 100755
-index 000000000..91e5063b4
+index 000000000..d4d851fa7
 --- /dev/null
 +++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,418 @@
 +// SPDX-License-Identifier: (GPL-2.0 OR MIT)
 +/*
 + * Seewo XP11 (XP11H) learning tablet - MediaTek MT6771 / MT8788,
@@ -516,23 +516,23 @@ index 000000000..91e5063b4
 +				regulator-min-microvolt = <1600000>;
 +				regulator-max-microvolt = <4000000>;
 +			};
-+
-+			mt6370_otg_vbus: usb-otg-vbus-regulator {
-+				regulator-name = "mt6370-usb-otg-vbus";
-+				regulator-min-microvolt = <4350000>;
-+				regulator-max-microvolt = <5800000>;
-+				regulator-min-microamp = <500000>;
-+				regulator-max-microamp = <3000000>;
-+			};
 +		};
 +	};
 +};
 +
 +/*
-+ * USB: same MT6771 dual-role controller / T-PHY as the T1100 reference port
-+ * (MT6370 provides OTG VBUS). Default role is peripheral so the RNDIS/ECM
-+ * gadget (usb0, 10.42.66.66) works in initramfs and rootfs; host mode needs a
-+ * self-powered device until the Type-C role switch is wired up.
++ * USB: same MT6771 dual-role controller / T-PHY as the T1100 reference port.
++ * Default role is peripheral so the RNDIS/ECM gadget (usb0, 10.42.66.66)
++ * works in initramfs and rootfs.
++ *
++ * Deliberately no vbus-supply here: mtu3's devm_regulator_get(dev, "vbus")
++ * returns a dummy regulator when the property is absent, which is enough for
++ * peripheral/gadget mode.  A vbus-supply pointing at the MT6370 OTG regulator
++ * (-ENODEV, because that regulator is registered by the mt6370-charger cell
++ * and XP11H does not instantiate the charger yet) makes mtu3 defer forever:
++ *   mtu3 11201000.usb: failed to get vbus
++ *   mtu3 11201000.usb: deferred probe pending
++ * Host-mode VBUS switching can be added together with the MT6370 charger.
 + */
 +&ssusb {
 +	status = "okay";
@@ -540,7 +540,6 @@ index 000000000..91e5063b4
 +	usb-role-switch;
 +	role-switch-default-mode = "peripheral";
 +	vusb33-supply = <&mt6358_vusb_reg>;
-+	vbus-supply = <&mt6370_otg_vbus>;
 +	maximum-speed = "high-speed";
 +	mediatek,u3p-dis-msk = <1>;
 +	wakeup-source;
