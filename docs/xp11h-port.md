@@ -174,13 +174,14 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 
 | 产物 | 大小 | sha256 |
 |---|---|---|
-| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `33b3c0ca44ea96e449c9b66ab25eaabf6da3006149bb672145daeca2611e7787` |
-| `initramfs.cpio.gz` | 1,032,620 B | `01a6e918b52593a7ce8c1159a34901fb0f5cada246976b190e81f10161bdb994` |
+| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `07d9f91110670a80844d1913e62ced971d9cfa44d496e5eed82fdd9200d5b8ea` |
+| `initramfs.cpio.gz` | 1,033,589 B | `fc65ad6e5e6fc2be7242b768c4e0414ce7808c364042bc32fca51e2082a75569` |
 | `ubuntu-24.04.5-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `9de330b6423cb9bca75d5772cc315627473144f8b1d1d125b21a77db82de12f4` |
 | `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
+| 设备当前 boot 备份 `work/xp11h-current-boot-32M.bin` | 33,554,432 B | `3b277b0092e042a0698282b37f536d35d25cce9d78e61737f86a1a8145a4ce7f` |
 
-- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,268,552 B）+ DTB 51,486 B + initramfs 1,032,620 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
-- **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；等待 `/dev/mmcblk0p37`，挂载 ext4 后 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
+- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,268,552 B）+ DTB 51,486 B + initramfs 1,033,589 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
+- **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；**首次启动自动装系统**：若 `/cache/xp11h-rootfs.img.gz` 存在，先把它解压写入 `/dev/mmcblk0p37`（userdata）并删掉 cache 中的镜像（只写一次），然后挂载 `/dev/mmcblk0p37` 并 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
 - **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 24.04.5 LTS (noble) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
 
 ### 7.3 设备分区现状（只读探测）
@@ -200,4 +201,9 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 3. 背光：确认 `pwm_config=<0 1 0 0 0>` 是否等价于 DISP_PWM 通道 0 / 周期 500000 ns，以及背光供电是否确实跟随 LCM 电源（本板无 BL_EN 属性）。
 4. 触控：验证 GT9110 的 ID 读取、触发方式（当前 `EDGE_FALLING`）、坐标方向，以及是否需要把 stock `/proc/gt9xx_config` real 值保存为 `/lib/firmware/goodix_9110_cfg.bin`。
 5. USB：验证 XP11H 上 `ssusb/u2port0` 的 UDC 是否能像 T1100 一样枚举（需上机）；之后是 PMIC 按键/音量键，Wi-Fi/CONSYS、音频、传感器、电池充放电。
-6. 低风险刷机方案（待机主同意）：只向 `boot`（p29）写入 `boot_xp11h_test.img`，只向 `userdata`（p37）写入 `ubuntu-24.04.5-xp11h-arm64.img.gz` 解压流；不动 `dtbo`、`recovery`、`system`、`vendor`、`lk`、`preloader`、`tee`、`nvram`、`md1img`、`seccfg`。需要回滚时用 `原来机备份包\boot.bin`（或 SP Flash Tool + 刷机包）恢复 boot 即可（若需恢复 Android 数据再用备份的 userdata/刷机包）。
+6. 低风险刷机方案（待机主同意）：
+   - 在 Android 中把 `ubuntu-24.04.5-xp11h-arm64.img.gz` 推到 `/cache/xp11h-rootfs.img.gz` 并核对 sha256（不动分区表，只是 cache 上的普通文件）；
+   - 把 `boot_xp11h_test.img` 通过 `dd` 写入 `/dev/block/by-name/boot`（p29，32 MiB），写后回读 sha256 核对；
+   - 重启：initramfs 自动把 `/cache/xp11h-rootfs.img.gz` 写入 `/dev/block/mmcblk0p37` 并删除 cache 文件，随后 `switch_root` 进入 Ubuntu；USB RNDIS `usb0` 应出现在主机侧（`10.42.66.67/29`，设备 `10.42.66.66/29`），可 `ssh root@10.42.66.66`（密码 `12345`）或 `telnet 10.42.66.66 2323`；即使内核/显示失败，也可从 telnet 或 pstore 获取日志；
+   - 只改 `boot` 和 `userdata` 两个分区，**不动** `dtbo`、`recovery`、`system`、`vendor`、`lk`、`preloader`、`tee`、`nvram`、`md1img`、`seccfg`；
+   - 回滚：设备当前 boot 已完整备份为 `work/xp11h-current-boot-32M.bin`（32 MiB，sha256 `3b277b00…5a4ce7f`，Android 10 GSI + Magisk 27.0）；把它 dd 回 `boot`（p29）即可恢复原 Android；如果 userdata 已被 Linux rootfs 覆盖，恢复 Android 时首次启动会重建 userdata（原 Android 数据本来只有 155 MiB，无关紧要），也可以用 `D:\刷机\seewo_xp11h平板\原来机备份包\` 的原始分区或 SP Flash Tool + 刷机包全量恢复。
