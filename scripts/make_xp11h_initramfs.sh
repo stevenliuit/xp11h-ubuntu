@@ -114,19 +114,34 @@ if [ "$NET" = 1 ]; then
   mount -t configfs none /sys/kernel/config 2>/dev/null
   mkdir -p /sys/kernel/config/usb_gadget/g1 2>/dev/null
   cd /sys/kernel/config/usb_gadget/g1 2>/dev/null && {
-    echo 0x0e8d > idVendor
-    echo 0x201c > idProduct
+    # Use Linux Foundation Multifunction Composite Gadget IDs (not MediaTek's
+    # 0e8d:201c, which Windows binds to the Android ADB Interface driver), and
+    # advertise Microsoft OS descriptors with RNDIS compat ID so Windows loads
+    # the built-in RNDIS 6.0 driver (USB\MS_COMP_RNDIS&MS_SUBCOMP_5162001).
+    echo 0x1d6b > idVendor
+    echo 0x0104 > idProduct
     echo 0x0100 > bcdDevice
     echo 0x0200 > bcdUSB
+    echo 0xEF > bDeviceClass
+    echo 0x02 > bDeviceSubClass
+    echo 0x01 > bDeviceProtocol
     mkdir -p strings/0x409
     echo Seewo > strings/0x409/manufacturer
     echo XP11H > strings/0x409/product
-    echo XP11H-net > strings/0x409/serialnumber
+    echo XP11H-NET > strings/0x409/serialnumber
     mkdir -p configs/c.1/strings/0x409
     echo "RNDIS" > configs/c.1/strings/0x409/configuration
     echo 250 > configs/c.1/MaxPower
     mkdir -p functions/rndis.usb0
+    mkdir -p functions/rndis.usb0/os_desc/interface.rndis
+    echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
+    echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
     ln -s functions/rndis.usb0 configs/c.1/ 2>/dev/null
+    mkdir -p os_desc
+    echo 1 > os_desc/use
+    echo 0xcd > os_desc/b_vendor_code
+    echo MSFT100 > os_desc/qw_sign
+    ln -s configs/c.1 os_desc 2>/dev/null
     # UDC name is the parent device name (e.g. 11201000.usb), not "mtu3";
     # wait for any UDC instead of a hard-coded one.
     i=0
