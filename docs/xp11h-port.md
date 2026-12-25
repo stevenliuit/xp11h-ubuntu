@@ -174,8 +174,8 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 
 | 产物 | 大小 | sha256 |
 |---|---|---|
-| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `2ed81b8fe075eb75df7bdae859d11bff9e122aa8be611889001247d5f2fe39e5` |
-| `initramfs.cpio.gz` | 1,033,755 B | `7360e7e778aa5b12517875149642ab3ea23ad4f10966da09cf854a80aa333c7a` |
+| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `172d24f0eb80d7543a4c6f9aa22db37b3438b84878c39aa2166838e8449af22a` |
+| `initramfs.cpio.gz` | 1,033,755 B | `d2d7a621f2926baf648b8541d96fd4ce1a75f7a0b3bf8740f8cd3d1abb86cd89` |
 | `ubuntu-26.10-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `522898fe04b48bd14d97aca2b23d0e9d4973806ed35b258a5dcd404e9aa0f5ac` |
 | `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
 | 设备当前 boot 备份 `work/xp11h-current-boot-32M.bin` | 33,554,432 B | `3b277b0092e042a0698282b37f536d35d25cce9d78e61737f86a1a8145a4ce7f` |
@@ -218,6 +218,16 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 - Ubuntu 26.10 rootfs 的 `usb0` 改为 `10.42.66.66/24` 并启用 systemd-networkd `DHCPServer=yes`（`PoolOffset=100`，`PoolSize=100`），Windows 侧网卡无需管理员手动设 IP，会自动通过 DHCP 拿到 `10.42.66.100` 并可 `ssh root@10.42.66.66`（密码 `12345`）；rootfs gz 新 sha256 见上表。
 - 最新 `boot_xp11h_test.img` sha256 见上表（2ed81b8f…，含上述 initramfs 与 expdb 日志）。
 - 注意：用户要求最终做成**带桌面的 Ubuntu 26.10**（不只是当前的最小 SSH/console rootfs）。由于平板只有 Type-C 口，桌面环境（Phosh/GNOME）需在显示/触控/USB 链路验证后再装入 rootfs；当前先用最小 rootfs 验证硬件。
+
+### 7.7 第三次上机：expdb 日志确认根因（tphy 0060 被反向应用 + /cache 被清）
+
+从 expdb 取回上一轮主线完整 dmesg（`work/linux-expdb-log.txt`），确认：
+
+- `mtu3 11201000.usb: supply vbus not found, using dummy regulator` → mtu3 正常 probe；`UDC 'mtu3' registered`；`configfs-gadget.g1 ... MAC ...`；`mtu3 11201000.usb: gadget (high-speed) pullup D+`；`usb0 ... UP` → **gadget 侧完全正常**，vbus 修复生效。
+- 但 host 侧仍枚举不到设备。检查本机 WSL 内核树发现：基础树在 series 应用前就已经带了 `phy: mediatek: tphy: Add software role switching` 提交，应用 `patches/0060` 时被 `patch` 识别为已应用而**反向删除**（commit `3acebc0f8` 显示 `1 file changed, 155 deletions(-)`），导致 MT6771 必需的 T-PHY 软件角色切换（`mediatek,software-role-switch`，设置 P2C FORCE/IDDIG 等测试模式寄存器）实际缺失，PHY 没有把 D+/D- 真正路由到 Type-C 口。已在本地树 `git revert 3acebc0f8` 恢复该 155 行代码并重编 Image。**仓库中的 `patches/0060` 本身是正确的**，只是本机构建树的基础提交重复包含它；用干净 6.12 树按 series 应用不会出现此问题。
+- `/cache/xp11h-rootfs.img.gz` 在主线启动时已不存在（Android 在重启前清理/或 cache 未持久化），所以 initramfs 找不到镜像，p37 挂载的是旧 Android userdata（UUID 57f8f4bc…，无 /sbin/init）。现改为：**在 Android 中把 rootfs gz 放到 `/data/xp11h-rootfs.img.gz`**，initramfs 以只读挂载旧 userdata（QFMT_V2 已生效），把 gz 复制到 tmpfs（RAM 640 MiB），卸载旧 userdata，再解压写入 `/dev/mmcblk0p37`，完成后 `switch_root`。
+- 新 boot 镜像（含 tphy 软件角色切换 + 从 /data 装系统的 initramfs）sha256 见上表（172d24f0…）；DTB 仍为 51,268 B；LK 校验通过。
+- 下一步：回 Android 后把 rootfs 重新推到 `/data/xp11h-rootfs.img.gz`，刷此 boot，主机侧应能看到 RNDIS 设备并自动通过 DHCP 获得 10.42.66.100，随后 `ssh root@10.42.66.66`（密码 12345）验证显示/触控/构建桌面版 Ubuntu 26.10。
 
 ## 8. 尚未上机验证 / 下一步
 
