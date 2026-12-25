@@ -87,8 +87,14 @@ cat > "$R/etc/systemd/network/10-usb0.network" <<'EOF'
 Name=usb0
 
 [Network]
-Address=10.42.66.66/29
+Address=10.42.66.66/24
+DHCPServer=yes
 LinkLocalAddressing=no
+
+[DHCPServer]
+PoolOffset=100
+PoolSize=100
+DefaultLeaseTimeSec=3600
 EOF
 cat > "$R/etc/fstab" <<'EOF'
 /dev/mmcblk0p37	/	ext4	defaults,noatime	0	1

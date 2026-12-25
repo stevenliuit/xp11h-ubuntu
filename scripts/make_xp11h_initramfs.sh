@@ -77,12 +77,29 @@ echo "block:"; cat /proc/partitions
 echo "mipi/dsi panel nodes: \$(ls /sys/class/drm 2>/dev/null | tr '\\n' ' ')"
 echo "=== XP11H-INITRAMFS-OK ==="
 
+# Save the kernel/initramfs log into the expdb partition (mmcblk0p4).  The
+# stock Android kernel's pstore view does not reliably show our ramoops
+# record after a reset, but a plain dd to expdb survives and can be read as
+# root from Android:
+#   dd if=/dev/block/by-name/expdb bs=4096 count=64 2>/dev/null | strings
+dump_log() {
+  _tag="\$1"
+  mkdir -p /tmp
+  dmesg > /tmp/dmesg.txt 2>/dev/null
+  echo "" >> /tmp/dmesg.txt
+  echo "=== XP11H-INITRAMFS LOG SNAPSHOT: \$_tag ===" >> /tmp/dmesg.txt
+  echo "=== UDC: \$(ls /sys/class/udc 2>/dev/null | tr '\\n' ' ') ===" >> /tmp/dmesg.txt
+  echo "=== USB0: \$(ifconfig usb0 2>/dev/null | head -3 | tr '\\n' ' ') ===" >> /tmp/dmesg.txt
+  echo "=== CACHE: \$(ls -l /cache 2>/dev/null | tr '\\n' ' ') ===" >> /tmp/dmesg.txt
+  dd if=/tmp/dmesg.txt of=/dev/mmcblk0p4 bs=4096 2>/dev/null
+  sync
+}
+
 if [ "$NET" = 1 ]; then
   echo "=== XP11H-NET: RNDIS gadget ==="
   mount -t configfs none /sys/kernel/config 2>/dev/null
-  G=/sys/kernel/config/usb_gadget/g1
-  mkdir -p \$G 2>/dev/null
-  cd \$G 2>/dev/null && {
+  mkdir -p /sys/kernel/config/usb_gadget/g1 2>/dev/null
+  cd /sys/kernel/config/usb_gadget/g1 2>/dev/null && {
     echo 0x0e8d > idVendor
     echo 0x201c > idProduct
     echo 0x0100 > bcdDevice
@@ -96,18 +113,21 @@ if [ "$NET" = 1 ]; then
     echo 250 > configs/c.1/MaxPower
     mkdir -p functions/rndis.usb0
     ln -s functions/rndis.usb0 configs/c.1/ 2>/dev/null
+    # UDC name is the parent device name (e.g. 11201000.usb), not "mtu3";
+    # wait for any UDC instead of a hard-coded one.
     i=0
-    while [ ! -e /sys/class/udc/mtu3 ] && [ \$i -lt 50 ]; do sleep 1; i=\$((i + 1)); done
+    while [ -z "\$(ls /sys/class/udc 2>/dev/null)" ] && [ \$i -lt 30 ]; do sleep 1; i=\$((i + 1)); done
     UDC=\$(ls /sys/class/udc 2>/dev/null | head -1)
     echo "udc: \$UDC"
     [ -n "\$UDC" ] && echo \$UDC > UDC
   }
-  ifconfig usb0 10.42.66.66 netmask 255.255.255.248 up 2>/dev/null || \\
+  ifconfig usb0 10.42.66.66 netmask 255.255.255.0 up 2>/dev/null || \\
     ifconfig usb0 10.42.66.66 up 2>/dev/null
   echo "usb0: \$(ifconfig usb0 2>/dev/null | head -3 | tr '\\n' ' ')"
   telnetd -l /bin/sh -p 23 2>/dev/null && echo "telnetd: port 23"
   telnetd -l /bin/sh -p 2323 2>/dev/null && echo "telnetd: port 2323"
 fi
+dump_log "after-net"
 
 # First-boot provisioning: if a rootfs image was staged on /cache
 # (xp11h-rootfs.img.gz, written from Android before flashing boot), write it
@@ -123,6 +143,7 @@ if mount -t ext4 -o ro "\$CACHE" /mnt/cache 2>/dev/null; then
     gzip -dc /mnt/cache/xp11h-rootfs.img.gz | dd of="\$ROOTDEV" bs=1M 2>/dev/null
     sync
     echo "=== XP11H-INITRAMFS: rootfs image written ==="
+    dump_log "after-rootfs-write"
   fi
   umount /mnt/cache
   if mount -t ext4 -o rw "\$CACHE" /mnt/cache 2>/dev/null; then
@@ -142,6 +163,7 @@ if [ -b "\$ROOTDEV" ]; then
   if mount -t ext4 -o rw "\$ROOTDEV" /newroot 2>/dev/null; then
     if [ -x /newroot/sbin/init ] || [ -L /newroot/sbin/init ]; then
       echo "=== XP11H-INITRAMFS: switching root to \$ROOTDEV ==="
+      dump_log "before-switch-root"
       mount --move /proc /newroot/proc 2>/dev/null
       mount --move /sys /newroot/sys 2>/dev/null
       mount --move /dev /newroot/dev 2>/dev/null
@@ -155,6 +177,7 @@ if [ -b "\$ROOTDEV" ]; then
 fi
 
 echo "=== XP11H-INITRAMFS: NO ROOTFS on \$ROOTDEV - shell stays on telnet 10.42.66.66 (23/2323) ==="
+dump_log "failed-no-rootfs"
 sync
 while true; do sleep 3600; done
 EOF
