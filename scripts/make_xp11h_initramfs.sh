@@ -109,6 +109,27 @@ if [ "$NET" = 1 ]; then
   telnetd -l /bin/sh -p 2323 2>/dev/null && echo "telnetd: port 2323"
 fi
 
+# First-boot provisioning: if a rootfs image was staged on /cache
+# (xp11h-rootfs.img.gz, written from Android before flashing boot), write it
+# to the userdata partition once, then remove it from /cache so subsequent
+# boots go straight to switch_root.
+CACHE=/dev/block/mmcblk0p36
+mkdir -p /mnt/cache
+if mount -t ext4 -o ro "\$CACHE" /mnt/cache 2>/dev/null; then
+  if [ -f /mnt/cache/xp11h-rootfs.img.gz ]; then
+    echo "=== XP11H-INITRAMFS: writing /cache/xp11h-rootfs.img.gz -> \$ROOTDEV ==="
+    gzip -dc /mnt/cache/xp11h-rootfs.img.gz | dd of="\$ROOTDEV" bs=1M 2>/dev/null
+    sync
+    echo "=== XP11H-INITRAMFS: rootfs image written ==="
+  fi
+  umount /mnt/cache
+  if mount -t ext4 -o rw "\$CACHE" /mnt/cache 2>/dev/null; then
+    rm -f /mnt/cache/xp11h-rootfs.img.gz
+    sync
+    umount /mnt/cache
+  fi
+fi
+
 # Wait for the Linux rootfs partition (userdata, mmcblk0p37).
 ROOTDEV="$ROOTDEV"
 i=0
