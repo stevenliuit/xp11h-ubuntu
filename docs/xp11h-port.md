@@ -98,8 +98,10 @@ DSI: 0x10 0x00，delay 20 ms
 - MT6370：只描述 `regulators` 子节点（`dsvbst`、`dsvpos`、`dsvneg`、`vibldo`），不给 charger/TCPC 建子节点，避免在未确认充电曲线前触发充电。
 - 背光：`pwm-backlight`，`pwms = <&pwm0 0 500000>`（`pwm0` 即 `pwm@1100e000` `mediatek,mt8183-disp-pwm`），`brightness-levels = <0 1023>`，`default-brightness-level = <576>`，无 `enable-gpios`。
 - 存储：`&mmc0`（MSDC0，8-bit，HS400，`vmmc = VEMC`，`vqmmc = VIO18`），pinctrl 状态与 T1100 参考端口一致。
+- USB：`&ssusb` / `&u2port0` / `&usb_host` 按 T1100 参考端口启用（MT6370 提供 `mt6370_otg_vbus`），默认 peripheral，用于 initramfs/rootfs 的 RNDIS `usb0`（10.42.66.66/29）和 SSH/telnet。
+- `xp11h.fragment` 未新增 USB 选项，`configs/t1100.fragment` 已包含 `USB_MTU3_DUAL_ROLE`、`USB_CONFIGFS_RNDIS`、`USB_F_ECM`、`PHY_MTK_TPHY` 等。
 - SCP 保持关闭（删掉 `memory-region` 引用，不占 0x50000000 静态保留内存）；LK 兼容层里已有 `compatible = "mediatek,scp"` 的 inert 节点。
-- 未包含：USB gadget/role-switch、Wi-Fi/CONSYS、音频、传感器、相机、电池/充电、microSD、按键（音量键）、NFC。
+- 未包含：Wi-Fi/CONSYS、音频、传感器、相机、电池/充电、microSD、按键（音量键）、NFC；USB host/Type-C role switch 也未做。
 
 ## 6. 内核改动与 LK 兼容层
 
@@ -108,6 +110,10 @@ DSI: 0x10 0x00，delay 20 ms
 | `patches/0083-drm-panel-add-Seewo-XP11H-HX8279D-panel-driver.patch` | 新增 panel 驱动、Kconfig、Makefile |
 | `patches/0084-arm64-dts-mediatek-add-Seewo-XP11H-MT6771-board.patch` | 新增 `mt6771-seewo-xp11h.dts`、`mt6771-seewo-xp11h-lk-compat.dtsi`、DTS Makefile |
 | `configs/xp11h.fragment` | 在 `configs/t1100.fragment` 之上追加 `CONFIG_DRM_PANEL_SEEWO_XP11H=y`、`CONFIG_TOUCHSCREEN_GOODIX=y` |
+| `scripts/repack_boot_xp11h.py` | XP11H v1 boot 镜像打包/检查（`gzip(Image)+raw DTB`，无 MTK 64 字节头） |
+| `scripts/make_xp11h_initramfs.sh` | 生成带 RNDIS/telnetd + switch_root 的 initramfs |
+| `scripts/make_xp11h_boot.sh` | 一步生成 32 MiB `boot_xp11h_test.img`（含 sha256） |
+| `scripts/build_xp11h_rootfs.sh` | 从 Ubuntu Base 24.04.5 arm64 生成 8 GiB ext4 rootfs 镜像 |
 
 `patches/series` 末尾新增 0083、0084（现有 0081/0082 两个 vcodec 实验补丁不在 series 中，编号跳过以免重名）。
 
@@ -135,9 +141,9 @@ scripts/build-kernel-remote.sh
 
 实际结果：
 
-- `mt6771-seewo-xp11h.dtb`：**50,810 字节**（`DTC` 通过；只有 `__symbols__/gpio` 的 dtc `gpios_property` 警告，和 T1100 兼容层同类）
-- `arch/arm64/boot/Image`：**50,031,104 字节**，`panel-seewo-xp11h.o` 无警告编译链接
-- `.config` 已含：`CONFIG_DRM_PANEL_SEEWO_XP11H=y`、`CONFIG_TOUCHSCREEN_GOODIX=y`、`CONFIG_MFD_MT6370=y`、`CONFIG_REGULATOR_MT6370=y`、`CONFIG_PWM_MTK_DISP=y`、`CONFIG_BACKLIGHT_PWM=y`
+- `mt6771-seewo-xp11h.dtb`：**51,486 字节**（加入 USB/MT6370 OTG 后；`DTC` 通过，仅有 `__symbols__/gpio` 的 dtc `gpios_property` 警告）
+- `arch/arm64/boot/Image`：**50,031,104 字节**，`panel-seewo-xp11h.o` 无警告编译链接；`vmlinux` 含 `xp11h_panel_probe/prepare/get_modes`
+- `.config` 已含：`CONFIG_DRM_PANEL_SEEWO_XP11H=y`、`CONFIG_TOUCHSCREEN_GOODIX=y`、`CONFIG_MFD_MT6370=y`、`CONFIG_REGULATOR_MT6370=y`、`CONFIG_PWM_MTK_DISP=y`、`CONFIG_BACKLIGHT_PWM=y`、`CONFIG_USB_MTU3_DUAL_ROLE=y`、`CONFIG_USB_CONFIGFS_RNDIS=y`
 - LK 校验（`refs/pennyos-lk/check-lk-dtb.py`，输入为我们的 DTB + `work/stock/xp11h-orig-dtbo.img` + `work/dts/seewo-xp11h-live.dts`，13 个 XP11H mblock 区间通过 `LK_EXTRA_RES` 传入）：
 
 ```
@@ -153,13 +159,45 @@ scripts/build-kernel-remote.sh
 RESULT: LK should accept this DTB
 ```
 
+### 7.1 XP11H boot 镜像格式（与 T1100 不同）
+
+stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B）检查结果：
+
+- `ANDROID!` **header v1**，page size 2048（T1100 是 v2）；
+- `dtb_size`/`dtb_addr`（0x670/0x674）为 0，**没有独立 DTB 段，也没有 MTK 64 字节容器头**；
+- `kernel` blob = `gzip(Image)` **紧接原始 FDT**：stock 为 gzip 流 9,193,299 B + FDT 109,087 B = `kernel_size` 9,302,386 B（`unused_data` 直接以 `d00dfeed` 开头）；
+- `ramdisk` = 927,732 B 原始 newc cpio；`kernel_addr=0x40080000`，`ramdisk_addr=0x55000000`，`tags_addr=0x54000000`，cmdline `bootopt=64S3,32N2,64N2 buildvariant=user veritykeyid=...`。
+
+`scripts/repack_boot_xp11h.py` 按此格式重打包：复制 stock header 模板，只改 `kernel_size/kernel_addr/ramdisk_size/cmdline`，kernel blob 写成 `gzip(mainline Image) + raw DTB`，ramdisk 写入 gzip cpio initramfs，补零到 32 MiB。`--inspect` 可回读验证 gzip 解压尺寸、追加 DTB 魔数、ramdisk 类型。
+
+### 7.2 已准备的测试产物（`build/xp11h/`，均在本地生成，未写入设备）
+
+| 产物 | 大小 | sha256 |
+|---|---|---|
+| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `33b3c0ca44ea96e449c9b66ab25eaabf6da3006149bb672145daeca2611e7787` |
+| `initramfs.cpio.gz` | 1,032,620 B | `01a6e918b52593a7ce8c1159a34901fb0f5cada246976b190e81f10161bdb994` |
+| `ubuntu-24.04.5-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `9de330b6423cb9bca75d5772cc315627473144f8b1d1d125b21a77db82de12f4` |
+| `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
+
+- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,268,552 B）+ DTB 51,486 B + initramfs 1,032,620 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
+- **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；等待 `/dev/mmcblk0p37`，挂载 ext4 后 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
+- **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 24.04.5 LTS (noble) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
+
+### 7.3 设备分区现状（只读探测）
+
+- `ro.boot.slot_suffix` 为空、`ro.build.ab_update` 为空：**没有 A/B 分区**；
+- `ro.boot.verifiedbootstate=orange`、`ro.boot.flash.locked=0`：bootloader 已解锁；
+- 单分区：`boot` p29 (32 MiB)、`dtbo` p31 (8 MiB)、`recovery` p2 (32 MiB)、`system` p35、`vendor` p34、`userdata` p37 (**108 GiB ext4，当前仅用 155 MiB**)、`cache` p36 (432 MiB)、`metadata` p8 等；
+- 双份的只有 eMMC boot 分区 `preloader_a`/`preloader_b`（mmcblk0boot0/boot1）和 `lk`/`lk2`（各 1 MiB 分区）；
+- 本机 `D:\刷机\seewo_xp11h平板\原来机备份包\` 已有**全部 40 个左右分区的原始 dd 备份**（含 `boot.bin` 32 MiB、`dtbo.bin` 8 MiB、`lk.bin`/`lk2.bin`、`tee1/tee2`、`seccfg`、`gpt.bin`/`gpt_backup.bin` 等），同目录还有 `SP_Flash_Tool_v5.2032_Win` 和 `xp12修改为xp11版本-解锁去云控版本\刷机包\`（带 scatter 的完整刷机包，含 boot/dtbo/lk/preloader/system/vendor/recovery 等）。
+
 ## 8. 尚未上机验证 / 下一步
 
-**没有刷机，也没有对设备做任何写入。** 以下都只是静态验证结果，需要在获得机主明确同意并做好备份后用 boot.img 实测：
+**没有刷机，也没有对设备做任何写入。** 以下都只是静态/离线验证结果，需要在获得机主明确同意后实测：
 
-1. 显示：先验证 `SYNC_EVENT` 模式 + `LPM`/`NON_CONTINUOUS` 这套 DSI flags 是否与 HX8279D 兼容；若黑屏/花屏，按 stock 参数尝试调整 flags（如加 `VIDEO_SYNC_PULSE`、改回像素时钟 460 MHz 对应值）并读 ramoops/pstore。
-2. MT6370 DSV：确认 `vpos`/`vneg` 实际电压与上电时序；若面板不需要外部 DSV 或时序冲突，可把面板节点的 `vpos-supply`/`vneg-supply` 去掉（驱动已按可选处理）。
+1. 显示：先验证 `SYNC_EVENT` 模式 + `LPM`/`NON_CONTINUOUS` 这套 DSI flags 是否与 HX8279D 兼容；若黑屏/花屏，按 stock 参数调整 flags（如加 `VIDEO_SYNC_PULSE`、改回 460 MHz 对应像素时钟）并读 ramoops/pstore。
+2. MT6370 DSV：确认 `vpos`/`vneg` 实际电压与上电时序；若面板不需要外部 DSV 或时序冲突，可去掉面板节点的 `vpos-supply`/`vneg-supply`（驱动已按可选处理）。
 3. 背光：确认 `pwm_config=<0 1 0 0 0>` 是否等价于 DISP_PWM 通道 0 / 周期 500000 ns，以及背光供电是否确实跟随 LCM 电源（本板无 BL_EN 属性）。
 4. 触控：验证 GT9110 的 ID 读取、触发方式（当前 `EDGE_FALLING`）、坐标方向，以及是否需要把 stock `/proc/gt9xx_config` real 值保存为 `/lib/firmware/goodix_9110_cfg.bin`。
-5. 后续外设：USB RNDIS gadget（需要参考 T1100 的 `ssusb/u2port0` 与 MT6370 OTG），PMIC 按键/音量键，eMMC rootfs 启动，然后才是 Wi-Fi/CONSYS、音频、传感器、电池充放电。
-6. 刷机前必须备份 `boot_a`、`dtbo_a`、`vbmeta_a`、`seccfg` 等分区，只替换 boot 分区中的 kernel+DTB，不碰 `preloader`/`lk`/`tee`/`nvram`/`md1img`；未经明确许可不要写入设备。
+5. USB：验证 XP11H 上 `ssusb/u2port0` 的 UDC 是否能像 T1100 一样枚举（需上机）；之后是 PMIC 按键/音量键，Wi-Fi/CONSYS、音频、传感器、电池充放电。
+6. 低风险刷机方案（待机主同意）：只向 `boot`（p29）写入 `boot_xp11h_test.img`，只向 `userdata`（p37）写入 `ubuntu-24.04.5-xp11h-arm64.img.gz` 解压流；不动 `dtbo`、`recovery`、`system`、`vendor`、`lk`、`preloader`、`tee`、`nvram`、`md1img`、`seccfg`。需要回滚时用 `原来机备份包\boot.bin`（或 SP Flash Tool + 刷机包）恢复 boot 即可（若需恢复 Android 数据再用备份的 userdata/刷机包）。
