@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Build the bring-up initramfs for the Seewo XP11H (MT6771/MT8788).
+#
+# What it does on boot:
+#   1. mounts proc/sys/devpts/debugfs/configfs and prints board markers;
+#   2. brings up the USB RNDIS gadget (usb0 = 10.42.66.66/29) and telnetd
+#      on ports 23 and 2323, so the board is reachable even if the display
+#      or the rootfs fails (the T1100 flow; see docs/xp11h-port.md);
+#   3. waits for the Linux rootfs on /dev/mmcblk0p37 (the 108 GiB userdata
+#      partition) and switch_root()s into /sbin/init;
+#   4. if no rootfs is found, stays alive in the initramfs shell.
+#
+# Needs an aarch64 static busybox, e.g. extracted from
+#   https://ports.ubuntu.com/ubuntu-ports/pool/main/b/busybox/
+#   busybox-static_1.37.0-7ubuntu1_arm64.deb
+#
+# Usage:
+#   scripts/make_xp11h_initramfs.sh --busybox /tmp/bb/bin/busybox \
+#       --out build/xp11h/initramfs.cpio.gz
+set -euo pipefail
+
+BUSYBOX=${BUSYBOX:-/tmp/xp11h-debs/bb/bin/busybox}
+ROOTDEV=${ROOTDEV:-/dev/mmcblk0p37}
+OUT=build/xp11h/initramfs.cpio.gz
+NET=1
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --busybox) BUSYBOX=$2; shift 2 ;;
+    --rootdev) ROOTDEV=$2; shift 2 ;;
+    --out) OUT=$2; shift 2 ;;
+    --no-net) NET=0; shift ;;
+    *) echo "unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+
+[ -x "$BUSYBOX" ] || { echo "busybox not found/executable: $BUSYBOX" >&2; exit 1; }
+file "$BUSYBOX" | grep -q 'ARM aarch64' || { echo "busybox is not aarch64" >&2; exit 1; }
+
+T=$(mktemp -d /tmp/xp11h-initramfs.XXXXXX)
+trap 'rm -rf "$T"' EXIT
+
+mkdir -p "$T"/{bin,sbin,dev,proc,sys,tmp,etc,newroot,mnt}
+cp "$BUSYBOX" "$T/bin/busybox"
+chmod 755 "$T/bin/busybox"
+for a in sh ls cat echo mount umount sleep reboot poweroff dmesg free \
+         grep head tail sed awk mkdir mknod date uname dd hexdump \
+         ifconfig route telnetd ps kill ln chmod switch_root find \
+         readlink basename dirname; do
+  ln -sf busybox "$T/bin/$a"
+done
+# static console/null nodes for the very early init before devtmpfs
+mknod -m 600 "$T/dev/console" c 5 1
+mknod -m 666 "$T/dev/null" c 1 3
+mknod -m 666 "$T/dev/tty" c 5 0
+: > "$T/etc/mtab"
+
+cat > "$T/init" <<EOF
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/bin
+export HOME=/
+mount -t proc none /proc
+mount -t sysfs none /sys
+mount -t devtmpfs none /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm /sys/kernel/config /sys/kernel/debug
+mount -t devpts devpts /dev/pts 2>/dev/null
+mount -t tmpfs none /dev/shm 2>/dev/null
+mount -t debugfs none /sys/kernel/debug 2>/dev/null
+
+echo ""
+echo "=== XP11H-INITRAMFS-START ==="
+echo "kernel: \$(uname -a)"
+echo "cmdline: \$(cat /proc/cmdline)"
+echo "mem: \$(grep MemTotal /proc/meminfo)"
+echo "block:"; cat /proc/partitions
+echo "mipi/dsi panel nodes: \$(ls /sys/class/drm 2>/dev/null | tr '\\n' ' ')"
+echo "=== XP11H-INITRAMFS-OK ==="
+
+if [ "$NET" = 1 ]; then
+  echo "=== XP11H-NET: RNDIS gadget ==="
+  mount -t configfs none /sys/kernel/config 2>/dev/null
+  G=/sys/kernel/config/usb_gadget/g1
+  mkdir -p \$G 2>/dev/null
+  cd \$G 2>/dev/null && {
+    echo 0x0e8d > idVendor
+    echo 0x201c > idProduct
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    mkdir -p strings/0x409
+    echo Seewo > strings/0x409/manufacturer
+    echo XP11H > strings/0x409/product
+    echo XP11H-net > strings/0x409/serialnumber
+    mkdir -p configs/c.1/strings/0x409
+    echo "RNDIS" > configs/c.1/strings/0x409/configuration
+    echo 250 > configs/c.1/MaxPower
+    mkdir -p functions/rndis.usb0
+    ln -s functions/rndis.usb0 configs/c.1/ 2>/dev/null
+    i=0
+    while [ ! -e /sys/class/udc/mtu3 ] && [ \$i -lt 50 ]; do sleep 1; i=\$((i + 1)); done
+    UDC=\$(ls /sys/class/udc 2>/dev/null | head -1)
+    echo "udc: \$UDC"
+    [ -n "\$UDC" ] && echo \$UDC > UDC
+  }
+  ifconfig usb0 10.42.66.66 netmask 255.255.255.248 up 2>/dev/null || \\
+    ifconfig usb0 10.42.66.66 up 2>/dev/null
+  echo "usb0: \$(ifconfig usb0 2>/dev/null | head -3 | tr '\\n' ' ')"
+  telnetd -l /bin/sh -p 23 2>/dev/null && echo "telnetd: port 23"
+  telnetd -l /bin/sh -p 2323 2>/dev/null && echo "telnetd: port 2323"
+fi
+
+# Wait for the Linux rootfs partition (userdata, mmcblk0p37).
+ROOTDEV="$ROOTDEV"
+i=0
+while [ ! -b "\$ROOTDEV" ] && [ \$i -lt 60 ]; do sleep 1; i=\$((i + 1)); done
+if [ -b "\$ROOTDEV" ]; then
+  mkdir -p /newroot
+  if mount -t ext4 -o rw "\$ROOTDEV" /newroot 2>/dev/null; then
+    if [ -x /newroot/sbin/init ] || [ -L /newroot/sbin/init ]; then
+      echo "=== XP11H-INITRAMFS: switching root to \$ROOTDEV ==="
+      mount --move /proc /newroot/proc 2>/dev/null
+      mount --move /sys /newroot/sys 2>/dev/null
+      mount --move /dev /newroot/dev 2>/dev/null
+      exec switch_root /newroot /sbin/init
+    fi
+    echo "XP11H-INITRAMFS: \$ROOTDEV has no /sbin/init, staying here"
+    umount /newroot
+  else
+    echo "XP11H-INITRAMFS: cannot mount \$ROOTDEV as ext4"
+  fi
+fi
+
+echo "=== XP11H-INITRAMFS: NO ROOTFS on \$ROOTDEV - shell stays on telnet 10.42.66.66 (23/2323) ==="
+sync
+while true; do sleep 3600; done
+EOF
+chmod +x "$T/init"
+
+mkdir -p "$(dirname "$OUT")"
+( cd "$T" && find . -print0 | cpio --null -o -H newc --quiet ) | gzip -9 > "$OUT"
+echo "wrote $OUT: $(stat -c%s "$OUT") bytes (rootdev=$ROOTDEV, net=$NET)"
