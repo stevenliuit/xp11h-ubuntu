@@ -113,7 +113,7 @@ DSI: 0x10 0x00，delay 20 ms
 | `scripts/repack_boot_xp11h.py` | XP11H v1 boot 镜像打包/检查（`gzip(Image)+raw DTB`，无 MTK 64 字节头） |
 | `scripts/make_xp11h_initramfs.sh` | 生成带 RNDIS/telnetd + switch_root 的 initramfs |
 | `scripts/make_xp11h_boot.sh` | 一步生成 32 MiB `boot_xp11h_test.img`（含 sha256） |
-| `scripts/build_xp11h_rootfs.sh` | 从 Ubuntu Base 24.04.5 arm64 生成 8 GiB ext4 rootfs 镜像 |
+| `scripts/build_xp11h_rootfs.sh` | 从 Ubuntu Base 26.10 arm64 生成 8 GiB ext4 rootfs 镜像 |
 
 `patches/series` 末尾新增 0083、0084（现有 0081/0082 两个 vcodec 实验补丁不在 series 中，编号跳过以免重名）。
 
@@ -176,13 +176,13 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 |---|---|---|
 | `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `07d9f91110670a80844d1913e62ced971d9cfa44d496e5eed82fdd9200d5b8ea` |
 | `initramfs.cpio.gz` | 1,033,589 B | `fc65ad6e5e6fc2be7242b768c4e0414ce7808c364042bc32fca51e2082a75569` |
-| `ubuntu-24.04.5-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `9de330b6423cb9bca75d5772cc315627473144f8b1d1d125b21a77db82de12f4` |
+| `ubuntu-26.10-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `d8f5e7fb29c0e507e8bce858e808fa3f415f7134605b9b6ae7ed2b8b44178527` |
 | `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
 | 设备当前 boot 备份 `work/xp11h-current-boot-32M.bin` | 33,554,432 B | `3b277b0092e042a0698282b37f536d35d25cce9d78e61737f86a1a8145a4ce7f` |
 
 - **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,268,552 B）+ DTB 51,486 B + initramfs 1,033,589 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
 - **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；**首次启动自动装系统**：若 `/cache/xp11h-rootfs.img.gz` 存在，先把它解压写入 `/dev/mmcblk0p37`（userdata）并删掉 cache 中的镜像（只写一次），然后挂载 `/dev/mmcblk0p37` 并 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
-- **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 24.04.5 LTS (noble) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
+- **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 26.10 (Stonking Stingray) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
 
 ### 7.3 设备分区现状（只读探测）
 
@@ -191,6 +191,16 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 - 单分区：`boot` p29 (32 MiB)、`dtbo` p31 (8 MiB)、`recovery` p2 (32 MiB)、`system` p35、`vendor` p34、`userdata` p37 (**108 GiB ext4，当前仅用 155 MiB**)、`cache` p36 (432 MiB)、`metadata` p8 等；
 - 双份的只有 eMMC boot 分区 `preloader_a`/`preloader_b`（mmcblk0boot0/boot1）和 `lk`/`lk2`（各 1 MiB 分区）；
 - 本机 `D:\刷机\seewo_xp11h平板\原来机备份包\` 已有**全部 40 个左右分区的原始 dd 备份**（含 `boot.bin` 32 MiB、`dtbo.bin` 8 MiB、`lk.bin`/`lk2.bin`、`tee1/tee2`、`seccfg`、`gpt.bin`/`gpt_backup.bin` 等），同目录还有 `SP_Flash_Tool_v5.2032_Win` 和 `xp12修改为xp11版本-解锁去云控版本\刷机包\`（带 scatter 的完整刷机包，含 boot/dtbo/lk/preloader/system/vendor/recovery 等）。
+
+### 7.4 当前 Android 10 GSI 完整备份（已生成并校验）
+
+用户原有的旧备份 `D:\刷机\seewo_xp11h平板\原来机备份包\boot.bin` 与当前系统不符（当前 boot 为 Magisk 27.0 修补版，系统为 Android 10 GSI）。已按参考目录 `xp12修改为xp11版本-解锁去云控版本\刷机包` 的结构，把**当前设备状态**备份到：
+
+`D:\刷机\seewo_xp11h平板\android10-gapps完整包\`（共 45 个文件，5.01 GiB）
+
+- 根目录（与 `MT6771_Android_scatter.txt` 一一对应，SP Flash Tool 可直接加载）：`MT6771_Android_scatter.txt`（沿用参考包 scatter，sha256 前缀 `fb7e08cc`）、`preloader_tb8788p1_64_bsp.bin`（当前 preloader_a 前 0x40000=262,144 B）、`boot.img`（当前 32 MiB Magisk boot，sha256 `3b277b00…5a4ce7f`）、`recovery.img`、`lk.bin`/`lk2.bin`（当前已解锁 LK，sha256 前缀 `362912f2…`）、`dtbo.img`、`logo.bin`、`trustzone1.bin`/`trustzone2.bin`、`md1rom.img`（当前 md1img 100 MiB 全量）、`spmfw.img`、`tinysys-scp1.bin`/`tinysys-scp2.bin`、`sspm.img`、`cam_vpu1.img`/`cam_vpu2.img`/`cam_vpu3.img`（各 15 MiB 全量）、`items.ini`（当前 ITEMS 1 MiB 原始内容）、`vendor.img`（897,581,056 B）、`system.img`（3,221,225,472 B）、`cache.img`（452,984,832 B raw ext4）；`userdata.img` 复制自参考刷机包（空白 108 GiB Android sparse 镜像，sha256 前缀 `c32749cf…`）。
+- `extra_raw_backup/`（不参与 scatter）：当前 `boot_para/para/expdb/frp/nvcfg/nvdata/nvram/metadata/protect1/protect2/seccfg/sec1/proinfo/gz1/gz2/flashinfo/otp/sspm_2/preloader_b` 的原始 dd 备份；`userdata-current-files.tar.gz`（当前 `/data` 的 tar.gz 快照，36,255,483 B，因 `/data` 中有 socket，tar 报 `unknown file type` 提前结束，只含部分文件，作为额外参考）；`SHA256SUMS_device.txt`（设备端 sha256 清单）。
+- 根目录 `README_备份说明.txt` 写明刷机/校验方法；`SHA256SUMS.txt` 覆盖全包 45 个文件。所有分区 dump 均在设备端计算 sha256、拉回 PC 后逐个复核一致；备份完成后已清理设备上的 `/data/local/tmp` 临时 dump 和 `/cache` 临时 tar。
 
 ## 8. 尚未上机验证 / 下一步
 
@@ -202,7 +212,7 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 4. 触控：验证 GT9110 的 ID 读取、触发方式（当前 `EDGE_FALLING`）、坐标方向，以及是否需要把 stock `/proc/gt9xx_config` real 值保存为 `/lib/firmware/goodix_9110_cfg.bin`。
 5. USB：验证 XP11H 上 `ssusb/u2port0` 的 UDC 是否能像 T1100 一样枚举（需上机）；之后是 PMIC 按键/音量键，Wi-Fi/CONSYS、音频、传感器、电池充放电。
 6. 低风险刷机方案（待机主同意）：
-   - 在 Android 中把 `ubuntu-24.04.5-xp11h-arm64.img.gz` 推到 `/cache/xp11h-rootfs.img.gz` 并核对 sha256（不动分区表，只是 cache 上的普通文件）；
+   - 在 Android 中把 `ubuntu-26.10-xp11h-arm64.img.gz` 推到 `/cache/xp11h-rootfs.img.gz` 并核对 sha256（不动分区表，只是 cache 上的普通文件）；
    - 把 `boot_xp11h_test.img` 通过 `dd` 写入 `/dev/block/by-name/boot`（p29，32 MiB），写后回读 sha256 核对；
    - 重启：initramfs 自动把 `/cache/xp11h-rootfs.img.gz` 写入 `/dev/block/mmcblk0p37` 并删除 cache 文件，随后 `switch_root` 进入 Ubuntu；USB RNDIS `usb0` 应出现在主机侧（`10.42.66.67/29`，设备 `10.42.66.66/29`），可 `ssh root@10.42.66.66`（密码 `12345`）或 `telnet 10.42.66.66 2323`；即使内核/显示失败，也可从 telnet 或 pstore 获取日志；
    - 只改 `boot` 和 `userdata` 两个分区，**不动** `dtbo`、`recovery`、`system`、`vendor`、`lk`、`preloader`、`tee`、`nvram`、`md1img`、`seccfg`；
