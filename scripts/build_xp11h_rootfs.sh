@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the minimal Ubuntu 24.04 LTS arm64 rootfs image for the Seewo XP11H.
+# Build the minimal Ubuntu 26.10 arm64 rootfs image for the Seewo XP11H.
 #
 # Produces an ext4 image (label xp11h-root) intended for the 108 GiB userdata
 # partition (/dev/mmcblk0p37). On first boot xp11h-grow-root.service runs
@@ -19,7 +19,7 @@
 #   sudo scripts/build_xp11h_rootfs.sh [--out DIR]
 set -euo pipefail
 
-BASE=/home/steven/xp11h-rootfs
+BASE=/home/steven/xp11h-rootfs-2610
 OUT=$BASE/out
 while [ $# -gt 0 ]; do
   case $1 in
@@ -32,8 +32,8 @@ done
 mkdir -p "$BASE" "$OUT"
 cd "$BASE"
 
-TARBALL=ubuntu-base-24.04.5-base-arm64.tar.gz
-URL=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/$TARBALL
+TARBALL=ubuntu-base-26.10-base-arm64.tar.gz
+URL=https://cdimage.ubuntu.com/ubuntu-base/releases/26.10/release/$TARBALL
 [ -f "$TARBALL" ] || curl -sS --max-time 300 -O "$URL"
 
 R=$BASE/rootfs
@@ -118,7 +118,7 @@ rm -f "$R/usr/bin/qemu-aarch64-static"
 cleanup
 trap - EXIT
 
-IMG=$OUT/ubuntu-24.04.5-xp11h-arm64.img
+IMG=$OUT/ubuntu-26.10-xp11h-arm64.img
 rm -f "$IMG" "$IMG.gz"
 truncate -s 8G "$IMG"
 mkfs.ext4 -q -F -L xp11h-root -m 0 -d "$R" "$IMG"
