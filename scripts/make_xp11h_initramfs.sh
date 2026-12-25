@@ -114,12 +114,13 @@ if [ "$NET" = 1 ]; then
   mount -t configfs none /sys/kernel/config 2>/dev/null
   mkdir -p /sys/kernel/config/usb_gadget/g1 2>/dev/null
   cd /sys/kernel/config/usb_gadget/g1 2>/dev/null && {
+    G=\$(pwd)
     # Use Linux Foundation Multifunction Composite Gadget IDs (not MediaTek's
     # 0e8d:201c, which Windows binds to the Android ADB Interface driver), and
     # advertise Microsoft OS descriptors with RNDIS compat ID so Windows loads
     # the built-in RNDIS 6.0 driver (USB\MS_COMP_RNDIS&MS_SUBCOMP_5162001).
     echo 0x1d6b > idVendor
-    echo 0x0104 > idProduct
+    echo 0x0105 > idProduct
     echo 0x0100 > bcdDevice
     echo 0x0200 > bcdUSB
     echo 0xEF > bDeviceClass
@@ -137,11 +138,22 @@ if [ "$NET" = 1 ]; then
     echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
     echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
     ln -s functions/rndis.usb0 configs/c.1/ 2>/dev/null
-    mkdir -p os_desc
+    mkdir -p os_desc 2>/dev/null
     echo 1 > os_desc/use
     echo 0xcd > os_desc/b_vendor_code
     echo MSFT100 > os_desc/qw_sign
-    ln -s configs/c.1 os_desc 2>/dev/null
+    # Link the config into os_desc.  Use the absolute configfs path and the
+    # explicit link name: BUSYBOX ln with a directory destination is not
+    # guaranteed to create os_desc/c.1, and without this link Windows never
+    # receives the RNDIS compatibility ID (it falls back to a driverless
+    # "RNDIS" device with Problem 28).
+    ln -s "\$G/configs/c.1" "\$G/os_desc/c.1" 2>/dev/null || \\
+      ln -s configs/c.1 os_desc 2>/dev/null
+    {
+      echo "XP11H-GADGET: idVendor=\$(cat idVendor) idProduct=\$(cat idProduct)"
+      echo "XP11H-GADGET: os_desc use=\$(cat os_desc/use 2>/dev/null) link=\$(ls os_desc 2>/dev/null | tr '\\n' ' ')"
+      echo "XP11H-GADGET: compat=\$(cat functions/rndis.usb0/os_desc/interface.rndis/compatible_id 2>/dev/null) sub=\$(cat functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id 2>/dev/null)"
+    } > /dev/kmsg 2>/dev/null
     # UDC name is the parent device name (e.g. 11201000.usb), not "mtu3";
     # wait for any UDC instead of a hard-coded one.
     i=0
