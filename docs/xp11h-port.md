@@ -141,7 +141,7 @@ scripts/build-kernel-remote.sh
 
 实际结果：
 
-- `mt6771-seewo-xp11h.dtb`：**51,486 字节**（加入 USB/MT6370 OTG 后；`DTC` 通过，仅有 `__symbols__/gpio` 的 dtc `gpios_property` 警告）
+- `mt6771-seewo-xp11h.dtb`：**51,268 字节**（去掉 vbus-supply 后；`DTC` 通过，仅有 `__symbols__/gpio` 的 dtc `gpios_property` 警告）
 - `arch/arm64/boot/Image`：**50,031,104 字节**，`panel-seewo-xp11h.o` 无警告编译链接；`vmlinux` 含 `xp11h_panel_probe/prepare/get_modes`
 - `.config` 已含：`CONFIG_DRM_PANEL_SEEWO_XP11H=y`、`CONFIG_TOUCHSCREEN_GOODIX=y`、`CONFIG_MFD_MT6370=y`、`CONFIG_REGULATOR_MT6370=y`、`CONFIG_PWM_MTK_DISP=y`、`CONFIG_BACKLIGHT_PWM=y`、`CONFIG_USB_MTU3_DUAL_ROLE=y`、`CONFIG_USB_CONFIGFS_RNDIS=y`
 - LK 校验（`refs/pennyos-lk/check-lk-dtb.py`，输入为我们的 DTB + `work/stock/xp11h-orig-dtbo.img` + `work/dts/seewo-xp11h-live.dts`，13 个 XP11H mblock 区间通过 `LK_EXTRA_RES` 传入）：
@@ -174,13 +174,13 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 
 | 产物 | 大小 | sha256 |
 |---|---|---|
-| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `07d9f91110670a80844d1913e62ced971d9cfa44d496e5eed82fdd9200d5b8ea` |
-| `initramfs.cpio.gz` | 1,033,589 B | `fc65ad6e5e6fc2be7242b768c4e0414ce7808c364042bc32fca51e2082a75569` |
+| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `9d045b5f547a70699857b255b9849b15aef437907029dc727a8a0154fef67b9d` |
+| `initramfs.cpio.gz` | 1,033,448 B | `c8c38595d070b08519dffbe3e2cd9cef3164220de1f0e3d0c58c7c3417002da9` |
 | `ubuntu-26.10-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `d8f5e7fb29c0e507e8bce858e808fa3f415f7134605b9b6ae7ed2b8b44178527` |
 | `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
 | 设备当前 boot 备份 `work/xp11h-current-boot-32M.bin` | 33,554,432 B | `3b277b0092e042a0698282b37f536d35d25cce9d78e61737f86a1a8145a4ce7f` |
 
-- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,268,552 B）+ DTB 51,486 B + initramfs 1,033,589 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
+- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,276,271 B）+ DTB 51,268 B + initramfs 1,033,448 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
 - **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；**首次启动自动装系统**：若 `/cache/xp11h-rootfs.img.gz` 存在，先把它解压写入 `/dev/mmcblk0p37`（userdata）并删掉 cache 中的镜像（只写一次），然后挂载 `/dev/mmcblk0p37` 并 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
 - **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 26.10 (Stonking Stingray) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
 
@@ -201,6 +201,15 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 - 根目录（与 `MT6771_Android_scatter.txt` 一一对应，SP Flash Tool 可直接加载）：`MT6771_Android_scatter.txt`（沿用参考包 scatter，sha256 前缀 `fb7e08cc`）、`preloader_tb8788p1_64_bsp.bin`（当前 preloader_a 前 0x40000=262,144 B）、`boot.img`（当前 32 MiB Magisk boot，sha256 `3b277b00…5a4ce7f`）、`recovery.img`、`lk.bin`/`lk2.bin`（当前已解锁 LK，sha256 前缀 `362912f2…`）、`dtbo.img`、`logo.bin`、`trustzone1.bin`/`trustzone2.bin`、`md1rom.img`（当前 md1img 100 MiB 全量）、`spmfw.img`、`tinysys-scp1.bin`/`tinysys-scp2.bin`、`sspm.img`、`cam_vpu1.img`/`cam_vpu2.img`/`cam_vpu3.img`（各 15 MiB 全量）、`items.ini`（当前 ITEMS 1 MiB 原始内容）、`vendor.img`（897,581,056 B）、`system.img`（3,221,225,472 B）、`cache.img`（452,984,832 B raw ext4）；`userdata.img` 复制自参考刷机包（空白 108 GiB Android sparse 镜像，sha256 前缀 `c32749cf…`）。
 - `extra_raw_backup/`（不参与 scatter）：当前 `boot_para/para/expdb/frp/nvcfg/nvdata/nvram/metadata/protect1/protect2/seccfg/sec1/proinfo/gz1/gz2/flashinfo/otp/sspm_2/preloader_b` 的原始 dd 备份；`userdata-current-files.tar.gz`（当前 `/data` 的 tar.gz 快照，36,255,483 B，因 `/data` 中有 socket，tar 报 `unknown file type` 提前结束，只含部分文件，作为额外参考）；`SHA256SUMS_device.txt`（设备端 sha256 清单）。
 - 根目录 `README_备份说明.txt` 写明刷机/校验方法；`SHA256SUMS.txt` 覆盖全包 45 个文件。所有分区 dump 均在设备端计算 sha256、拉回 PC 后逐个复核一致；备份完成后已清理设备上的 `/data/local/tmp` 临时 dump 和 `/cache` 临时 tar。
+
+### 7.5 2026-12-25 首次上机结果与修复（第二次构建）
+
+第一次刷入 `boot_xp11h_test.img`（sha `07d9f911…`）后，内核正常启动到 initramfs（屏幕打印 `XP11H-INITRAMFS-START`、`MemTotal: 7976320 kB`，eMMC 分区表完整），但暴露出三个问题，均已定位并修复：
+
+1. **USB gadget 无法 probe**：日志 `mtu3 11201000.usb: failed to get vbus` → `deferred probe pending`。原因：`&ssusb` 的 `vbus-supply = <&mt6370_otg_vbus>` 指向的 OTG VBUS regulator 由 `mediatek,mt6370-charger` 子驱动注册（`drivers/power/supply/mt6370-charger.c`），而 XP11H DTS 没有实例化 charger 子节点，`devm_regulator_get(dev, "vbus")` 永远 `-EPROBE_DEFER`。修复：去掉 `vbus-supply` 和未使用的 `mt6370_otg_vbus` 节点，mtu3 拿到 dummy regulator，peripheral/RNDIS 模式即可 probe；host 模式的 OTG VBUS 等以后接入 MT6370 charger 再做。
+2. **initramfs 路径错误**：脚本里用了 `/dev/block/mmcblk0p36`、`/dev/block/mmcblk0p37`，但 initramfs 的 devtmpfs 只有 `/dev/mmcblk0p36`、`/dev/mmcblk0p37`（没有 Android 的 `/dev/block/by-name` 链接），导致 `Can't lookup blockdev`。修复：改为 `/dev/mmcblk0p36` / `/dev/mmcblk0p37`，并等待 cache 节点出现。
+3. **旧 Android ext4 无法挂载**：`EXT4-fs (mmcblk0p37): The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2`。内核原来只有 `CONFIG_QUOTA=y`，没有 V2 配额格式；在 `configs/xp11h.fragment` 增加 `CONFIG_QFMT_V2=y`（并显式保留 `CONFIG_QUOTA=y`）后重新编译 Image。
+4. 新的 `boot_xp11h_test.img` sha256 = `9d045b5f547a70699857b255b9849b15aef437907029dc727a8a0154fef67b9d`，DTB 51,268 B，Image 50,031,104 B（含 QFMT_V2），initramfs 1,033,448 B，LK 校验仍通过。第一次失败没有改写 userdata/cache 分区内容（只留下 `/cache/xp11h-rootfs.img.gz` 这个普通文件，仍在设备 cache 上，后续 initramfs 可继续使用）；回 Android 只需把 `boot_current_android_magisk.img`（sha `3b277b00…`）刷回 `boot`（p29）。
 
 ## 8. 尚未上机验证 / 下一步
 
