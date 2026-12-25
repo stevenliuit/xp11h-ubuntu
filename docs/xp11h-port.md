@@ -174,13 +174,13 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 
 | 产物 | 大小 | sha256 |
 |---|---|---|
-| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `9d045b5f547a70699857b255b9849b15aef437907029dc727a8a0154fef67b9d` |
-| `initramfs.cpio.gz` | 1,033,448 B | `c8c38595d070b08519dffbe3e2cd9cef3164220de1f0e3d0c58c7c3417002da9` |
-| `ubuntu-26.10-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `d8f5e7fb29c0e507e8bce858e808fa3f415f7134605b9b6ae7ed2b8b44178527` |
+| `boot_xp11h_test.img` | 33,554,432 B（32 MiB） | `2ed81b8fe075eb75df7bdae859d11bff9e122aa8be611889001247d5f2fe39e5` |
+| `initramfs.cpio.gz` | 1,033,755 B | `7360e7e778aa5b12517875149642ab3ea23ad4f10966da09cf854a80aa333c7a` |
+| `ubuntu-26.10-xp11h-arm64.img.gz` | 184 MiB（解压 8 GiB） | `522898fe04b48bd14d97aca2b23d0e9d4973806ed35b258a5dcd404e9aa0f5ac` |
 | `stock-boot.img` | 10,235,904 B | `8e41357546970909ab607c1aaf8f13eb6f044d1d7f83a6c5088a63a952f7ac05` |
 | 设备当前 boot 备份 `work/xp11h-current-boot-32M.bin` | 33,554,432 B | `3b277b0092e042a0698282b37f536d35d25cce9d78e61737f86a1a8145a4ce7f` |
 
-- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,276,271 B）+ DTB 51,268 B + initramfs 1,033,448 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
+- **boot 镜像**内容：mainline Image 50,031,104 B（gzip 16,276,271 B）+ DTB 51,268 B + initramfs 1,033,755 B；`kernel_addr=0x40200000`（mainline text_offset=0 需 2 MiB 对齐），cmdline：`bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000`。
 - **initramfs**（`scripts/make_xp11h_initramfs.sh`）：aarch64 静态 busybox 1.37.0；启动 USB RNDIS gadget（`0e8d:201c`，`usb0=10.42.66.66/29`，主机 `10.42.66.67/29`），启动 telnetd 23/2323；**首次启动自动装系统**：若 `/cache/xp11h-rootfs.img.gz` 存在，先把它解压写入 `/dev/mmcblk0p37`（userdata）并删掉 cache 中的镜像（只写一次），然后挂载 `/dev/mmcblk0p37` 并 `switch_root /sbin/init`；若 rootfs 缺失/挂载失败则停在 initramfs shell（可 telnet 进入）。已用 `qemu-aarch64-static ./bin/busybox sh -n init` 通过语法检查。
 - **rootfs**（`scripts/build_xp11h_rootfs.sh`）：**Ubuntu 26.10 (Stonking Stingray) arm64** base 镜像，8 GiB ext4（label `xp11h-root`）；已安装 systemd/systemd-sysv、udev、dbus、openssh-server、systemd-networkd、iproute2、kmod、e2fsprogs、sudo、libdrm-tests（`modetest`）、evtest、libinput-tools 等。`root` 密码 `12345`，`PermitRootLogin yes`；`usb0.network` 配置 `10.42.66.66/29`；`xp11h-grow-root.service` 首次启动执行 `resize2fs /dev/mmcblk0p37` 把 8 GiB 扩到整个 108 GiB userdata；已用 debugfs 核对 `/etc/hostname=xp11h`、`/sbin/init -> ../lib/systemd/systemd`、ssh/networkd/grow 服务 enable 链接。
 
@@ -210,6 +210,14 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 2. **initramfs 路径错误**：脚本里用了 `/dev/block/mmcblk0p36`、`/dev/block/mmcblk0p37`，但 initramfs 的 devtmpfs 只有 `/dev/mmcblk0p36`、`/dev/mmcblk0p37`（没有 Android 的 `/dev/block/by-name` 链接），导致 `Can't lookup blockdev`。修复：改为 `/dev/mmcblk0p36` / `/dev/mmcblk0p37`，并等待 cache 节点出现。
 3. **旧 Android ext4 无法挂载**：`EXT4-fs (mmcblk0p37): The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2`。内核原来只有 `CONFIG_QUOTA=y`，没有 V2 配额格式；在 `configs/xp11h.fragment` 增加 `CONFIG_QFMT_V2=y`（并显式保留 `CONFIG_QUOTA=y`）后重新编译 Image。
 4. 新的 `boot_xp11h_test.img` sha256 = `9d045b5f547a70699857b255b9849b15aef437907029dc727a8a0154fef67b9d`，DTB 51,268 B，Image 50,031,104 B（含 QFMT_V2），initramfs 1,033,448 B，LK 校验仍通过。第一次失败没有改写 userdata/cache 分区内容（只留下 `/cache/xp11h-rootfs.img.gz` 这个普通文件，仍在设备 cache 上，后续 initramfs 可继续使用）；回 Android 只需把 `boot_current_android_magisk.img`（sha `3b277b00…`）刷回 `boot`（p29）。
+
+### 7.6 第二次上机修复（USB UDC 等待、expdb 日志、DHCP）
+
+- 日志里 UDC 未出现的另一个原因是 UDC 名字不是 `mtu3` 而是平台设备名 `11201000.usb`；原 init 脚本 `while [ ! -e /sys/class/udc/mtu3 ]` 会白等 50 秒。现改为等待任意 `/sys/class/udc/*`（最多 30 秒），并把 UDC 名/状态打印到屏幕。
+- 为在无 USB 时也能拿到 mainline 日志，initramfs 增加 `dump_log()`：把 `dmesg` 快照（带 `=== XP11H-INITRAMFS LOG SNAPSHOT: after-net / after-rootfs-write / before-switch-root / failed-no-rootfs ===` 标记）`dd` 到 `expdb` 分区（`/dev/mmcblk0p4`）起始处。回到 Android 后可用 root 读取 `/dev/block/by-name/expdb` 前几 MiB 取回（`work/get_expdb_log.py` 已写好）。
+- Ubuntu 26.10 rootfs 的 `usb0` 改为 `10.42.66.66/24` 并启用 systemd-networkd `DHCPServer=yes`（`PoolOffset=100`，`PoolSize=100`），Windows 侧网卡无需管理员手动设 IP，会自动通过 DHCP 拿到 `10.42.66.100` 并可 `ssh root@10.42.66.66`（密码 `12345`）；rootfs gz 新 sha256 见上表。
+- 最新 `boot_xp11h_test.img` sha256 见上表（2ed81b8f…，含上述 initramfs 与 expdb 日志）。
+- 注意：用户要求最终做成**带桌面的 Ubuntu 26.10**（不只是当前的最小 SSH/console rootfs）。由于平板只有 Type-C 口，桌面环境（Phosh/GNOME）需在显示/触控/USB 链路验证后再装入 rootfs；当前先用最小 rootfs 验证硬件。
 
 ## 8. 尚未上机验证 / 下一步
 
