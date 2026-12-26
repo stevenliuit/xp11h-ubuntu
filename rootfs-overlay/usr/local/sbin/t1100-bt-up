@@ -9,5 +9,8 @@ modprobe algif_hash 2>/dev/null || true
 modprobe algif_aead 2>/dev/null || true
 modprobe ecdh_generic 2>/dev/null || true
 
-modprobe bluetooth
+# CONFIG_BT=y в wifi-ядре: ядро Bluetooth собрано внутрь, модуля
+# "bluetooth.ko" нет (modprobe падает с FATAL: Module bluetooth not found).
+# modprobe bluetooth 2>/dev/null || true
+
 modprobe t1100_bt

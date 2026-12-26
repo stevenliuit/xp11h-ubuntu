@@ -7,6 +7,11 @@ Wants=bluetooth.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# The vendor Wi-Fi/BT modules only work in the "wifi" kernel (the base
+# kernel has no CONFIG_CFG80211/WEXT/TESTMODE/BT), so the BT bring-up is
+# skipped when we are still in the base kernel (xp11h-kexec-wifi.service
+# switches over right after).
+ExecCondition=/usr/local/sbin/xp11h-in-wifi-kernel
 ExecStart=/usr/local/sbin/t1100-bt-up
 
 [Install]

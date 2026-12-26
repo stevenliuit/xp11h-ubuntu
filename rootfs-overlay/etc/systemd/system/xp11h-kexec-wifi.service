@@ -1,0 +1,17 @@
+[Unit]
+Description=XP11H: автоматический переход на Wi-Fi/BT-ядро (kexec из userspace)
+Documentation=file:///root/kt/docs/xp11h-port.md
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=multi-user.target
+ConditionPathExists=/root/kt/wifi/wifi-Image
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/xp11h-kexec-wifi
+TimeoutStartSec=180
+SyslogIdentifier=xp11h-kexec-wifi
+
+[Install]
+WantedBy=multi-user.target

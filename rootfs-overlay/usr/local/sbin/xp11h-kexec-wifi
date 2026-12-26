@@ -1,0 +1,55 @@
+#!/bin/sh
+# XP11H: after a cold boot the tablet comes up in the base kernel (the one in
+# the boot partition).  That kernel has no CONFIG_CFG80211/WEXT/TESTMODE/BT,
+# so the vendor MT6631 Wi-Fi/BT modules cannot be loaded there - the board
+# needs the "wifi" kernel (LOCALVERSION -xp11h-wifi1) instead.
+#
+# The wifi kernel is loaded with kexec from userspace, so the switch happens
+# automatically after power-on: no SSH and no flashing involved.  Measured
+# 2026-12-26: reboot -> base kernel at 04:16:47, switch at 04:16:52,
+# wifi kernel with Phosh + Wi-Fi + BT at 04:17:26.
+#
+# If we are already in the wifi kernel (i.e. this script runs again after the
+# kexec), there is nothing to do.
+set -u
+
+case "$(uname -r)" in
+	*xp11h-wifi*)
+		echo "xp11h-kexec-wifi: already running the wifi kernel ($(uname -r))"
+		exit 0
+		;;
+esac
+
+KT=/root/kt
+WIFI=$KT/wifi
+
+for f in "$WIFI/wifi-Image" "$WIFI/wifi-initramfs.cpio.gz" "$WIFI/kexec-wifi-dtb" "$KT/kexec"; do
+	if [ ! -f "$f" ]; then
+		echo "xp11h-kexec-wifi: $f missing, staying in the base kernel"
+		exit 0
+	fi
+done
+
+echo "xp11h-kexec-wifi: loading the wifi kernel into memory"
+
+CMDLINE="root=/dev/mmcblk0p37 rootwait rw maxcpus=1 panic=10 loglevel=7 regulator_ignore_unused"
+CMDLINE="$CMDLINE pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000"
+CMDLINE="$CMDLINE ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000"
+
+"$KT/kexec" -c -l \
+	--dtb="$WIFI/kexec-wifi-dtb" \
+	--initrd="$WIFI/wifi-initramfs.cpio.gz" \
+	--command-line="$CMDLINE" \
+	"$WIFI/wifi-Image"
+rc=$?
+if [ $rc -ne 0 ]; then
+	echo "xp11h-kexec-wifi: kexec load failed ($rc), staying in the base kernel"
+	exit 0
+fi
+
+echo "xp11h-kexec-wifi: switching over"
+sync
+sleep 2
+"$KT/kexec" -e
+echo "xp11h-kexec-wifi: kexec -e returned $?"
+exit 0

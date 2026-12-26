@@ -1,0 +1,12 @@
+#!/bin/sh
+# exit 0 only in the Wi-Fi/BT kernel.
+#
+# The base kernel (the one in the boot partition) has no CONFIG_CFG80211 /
+# WEXT / TESTMODE / BT, so the vendor MT6631 modules cannot be loaded there.
+# xp11h-kexec-wifi.service switches the board over to the "wifi" kernel
+# (LOCALVERSION -xp11h-wifi1) right after boot; the Wi-Fi/BT bring-up units
+# use this helper to stay out of the way in the base kernel.
+case "$(uname -r)" in
+	*xp11h-wifi*) exit 0 ;;
+	*) exit 1 ;;
+esac

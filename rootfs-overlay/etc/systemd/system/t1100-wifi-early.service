@@ -15,6 +15,10 @@ ConditionPathExistsGlob=/lib/modules/*/updates/wifi/wmt_drv.ko
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# The vendor WLAN modules need CONFIG_CFG80211/WEXT/TESTMODE, which only the
+# "wifi" kernel has; in the base kernel the switch to it is done by
+# xp11h-kexec-wifi.service and this unit is skipped.
+ExecCondition=/usr/local/sbin/xp11h-in-wifi-kernel
 ExecStart=/usr/local/sbin/t1100-wifi-start
 # Скрипт сам завершается с 0 при неудаче; таймаут — страховка от зависания.
 TimeoutStartSec=60
