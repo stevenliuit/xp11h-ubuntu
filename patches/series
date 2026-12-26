@@ -77,3 +77,4 @@
 0080-arm64-dts-mediatek-enable-scp-and-vdec.patch
 0083-drm-panel-add-Seewo-XP11H-HX8279D-panel-driver.patch
 0084-arm64-dts-mediatek-add-Seewo-XP11H-MT6771-board.patch
+0085-arm64-dts-mediatek-xp11h-volume-key-mapping.patch

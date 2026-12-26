@@ -1,0 +1,71 @@
+Subject: [PATCH] arm64/dts: mediatek: xp11h - map the volume-up key of the PMIC HOMEKEY pin
+
+Measured on the real tablet (2026-12-26):
+
+  - VOLUME-DOWN is wired to the SoC keypad controller at 0x10010000.  LK
+    leaves it enabled with KP_SEL = 0x1c70 (3 rows x 3 cols) and the pads
+    muxed to KPCOL/KPROW.  Pressing the key clears one whole column of the
+    key map (KP_MEM1..KP_MEM4 bits 0, 9, 18, ... 63, i.e. column index
+    slot % 3 == 0); slot 0 is the stock "hardware key 0" which the stock DT
+    maps to KEY_VOLUMEDOWN.  The polled xp11h_kpd module reports it.
+  - VOLUME-UP is *not* on the keypad controller: it is wired to the MT6358
+    PMIC HOMEKEY pin, so mtk-pmic-keys reported it as KEY_HOME (102).
+    Override the keycode so the button reports KEY_VOLUMEUP (115).
+  - The power button is on the PMIC PWRKEY pin (KEY_POWER works).
+
+The in-tree mt6779-keypad driver stays disabled: its row/column selection
+does not match this 3x3 matrix (it would also compute an out-of-range
+scancode for the slots the hardware reports) and enabling it hung the board
+before USB/initramfs came up.
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -455,14 +455,39 @@ &pmic {
+ 	interrupts-extended = <&pio 182 IRQ_TYPE_LEVEL_HIGH>;
+ };
+
+ /*
+- * Volume keys: the XP11H does not route them to PMIC HOMEKEY or GPIOs like
+- * the T1100.  Stock live DT /kp@10010000 uses the SoC keypad controller
+- * ("mediatek,kp", SPI 186) with mediatek,kpd-hw-init-map = <0x72 0x73 ...>
+- * and 72 keys, i.e. hardware key 0 = KEY_VOLUMEDOWN (0x72), key 1 =
+- * KEY_VOLUMEUP (0x73).  The generic MT8183/MT6779 keypad node is already in
+- * the inherited mt8183.dtsi as &keyboard; key 0 is row 0/col 0 and key 1 is
+- * row 0/col 1 (single key per group, 9 columns).
++ * Volume keys, measured on the real tablet (2026-12-26):
++ *
++ *  - VOLUME-DOWN is wired to the SoC keypad controller at 0x10010000.  LK
++ *    leaves it enabled with KP_SEL = 0x1c70 (3 rows x 3 cols) and the pads
++ *    muxed to KPCOL/KPROW (pinmux mode 8/9 on GPIO57/58/59/60/63/64/70/71
++ *    and GPIO91/92/93/94).  Pressing the key clears one whole column of the
++ *    key map, i.e. bits 0, 9, 18, ... 63 of KP_MEM1..KP_MEM4 (column index
++ *    = slot % 3 = 0).  Slot 0 is the stock "hardware key 0", which the
++ *    stock DT maps to KEY_VOLUMEDOWN (0x72) - matching what we measure.
++ *    The in-tree mt6779-keypad driver cannot be used: its row/column
++ *    selection (ROWMASK/COLMASK) does not match this 3x3 matrix and the
++ *    board hung with it enabled, so the polled xp11h_kpd module is used
++ *    instead.  The node is kept disabled below, with the mapping kept for
++ *    reference.
++ *  - VOLUME-UP is *not* on the keypad controller at all: it is wired to the
++ *    MT6358 PMIC HOMEKEY pin, which mtk-pmic-keys reports as KEY_HOME.
++ *    Override the keycode so the button reports KEY_VOLUMEUP.
++ *  - The power button is on the PMIC PWRKEY pin (KEY_POWER works).
+  */
++&mt6358keys {
++	home {
++		linux,keycodes = <KEY_VOLUMEUP>;
++	};
++};
++
+ &keyboard {
+ 	/*
+ 	 * Disabled for now: enabling this node with CONFIG_KEYBOARD_MT6779=y
+ 	 * hung the board before USB/initramfs came up (black screen, Windows
+-	 * "Unknown USB Device (Device Descriptor Request Failed)").  Keep the
+-	 * mapping here for the follow-up driver fix; the node inherited from
+-	 * mt8183.dtsi is status = "disabled" by default.
++	 * "Unknown USB Device (Device Descriptor Request Failed)").
+ 	 */
+ 	status = "disabled";
+ 	wakeup-source;
