@@ -18,7 +18,12 @@ CONFIG_TOUCHSCREEN_GOODIX=y
 
 # The Android-formatted ext4 images on cache/userdata carry the quota feature;
 # mounting them from the XP11H initramfs (to read the staged rootfs image or
-# the old data) needs the V2 quota format in the kernel:
-#   EXT4-fs (mmcblk0p37): The kernel was not built with CONFIG_QUOTA and CONFIG_QFMT_V2
+# the old data) needs the V2 quota format built into the kernel.
 CONFIG_QUOTA=y
 CONFIG_QFMT_V2=y
+
+# Seewo XP11H volume/power keys are wired to the SoC keypad controller
+# (stock /kp@10010000, "mediatek,kp"), not PMIC HOMEKEY/gpio-keys.  Enabling
+# mt6779-keypad with this DT made the board hang before USB/initramfs, so
+# keep it off until the keypad probe issue is understood.
+# CONFIG_KEYBOARD_MT6779 is not set
