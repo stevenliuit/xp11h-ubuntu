@@ -79,3 +79,4 @@
 0084-arm64-dts-mediatek-add-Seewo-XP11H-MT6771-board.patch
 0085-arm64-dts-mediatek-xp11h-volume-key-mapping.patch
 0086-arm64-dts-mediatek-xp11h-add-the-MT6771-MT6358-sound-card.patch
+0087-arm64-dts-mediatek-xp11h-enable-i2c6-for-the-RT5509.patch

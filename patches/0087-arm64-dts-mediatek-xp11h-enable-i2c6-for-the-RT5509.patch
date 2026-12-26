@@ -1,0 +1,43 @@
+Subject: [PATCH] arm64/dts: mediatek: xp11h - enable I2C6 for the RT5509 speaker amp
+
+The MT6771 reference design (and the stock live DT of this tablet) put
+the Richtek RT5509 smart PA on I2C6 (0x11005000) at address 0x34: the
+stock tree has an empty "speaker_amp@34" stub with compatible
+"mediatek,speaker_amp" under that bus, and the reference schematic
+lists the RT5509 on I2C-6 0x34 with a SMARTPA RESET_N line and an INT.
+
+The bus was disabled in the XP11H DTS, so the chip could not even be
+probed.  Enable it and describe the amplifier; no driver binds to
+"mediatek,speaker_amp" yet, so this is only the DT groundwork for the
+RT5509 port (mainline has neither the RT5509 codec nor the MT6358
+smart PA I2S path - see docs/xp11h-port.md section 8.4).
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -476,6 +476,22 @@ &pio {
+ 	};
+ };
+
+ /*
++ * I2C6 (0x11005000): the Richtek RT5509 smart PA (the loudspeaker
++ * amplifier).  The stock live DT has it as an empty "speaker_amp@34" stub
++ * under this bus ("mediatek,speaker_amp"); the MT6771 reference design
++ * puts the RT5509 at I2C6 0x34 with a SMARTPA RESET_N line and an INT.
++ * The bus stays enabled so the chip can be probed; the driver itself is
++ * still missing (mainline has no RT5509 codec and the MT6358 codec has no
++ * smart PA I2S path), see docs/xp11h-port.md section 8.4.
++ */
++&i2c6 {
++	status = "okay";
++
++	speaker_amp: speaker_amp@34 {
++		compatible = "mediatek,speaker_amp";
++		reg = <0x34>;
++	};
++};
++
++/*
+  * Sound: the MT6771 audio subsystem is register compatible with the MT8183
+  * one (same 0x11220000 block), so the mt8183 AFE driver drives it; the codec
+  * is the MT6358 inside the PMIC (mt6358.dtsi "mediatek,mt6358-sound").  The
