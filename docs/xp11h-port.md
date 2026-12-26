@@ -541,3 +541,113 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
    - 重启：initramfs 自动把 `/cache/xp11h-rootfs.img.gz` 写入 `/dev/block/mmcblk0p37` 并删除 cache 文件，随后 `switch_root` 进入 Ubuntu；USB RNDIS `usb0` 应出现在主机侧（`10.42.66.67/29`，设备 `10.42.66.66/29`），可 `ssh root@10.42.66.66`（密码 `12345`）或 `telnet 10.42.66.66 2323`；即使内核/显示失败，也可从 telnet 或 pstore 获取日志；
    - 只改 `boot` 和 `userdata` 两个分区，**不动** `dtbo`、`recovery`、`system`、`vendor`、`lk`、`preloader`、`tee`、`nvram`、`md1img`、`seccfg`；
    - 回滚：设备当前 boot 已完整备份为 `work/xp11h-current-boot-32M.bin`（32 MiB，sha256 `3b277b00…5a4ce7f`，Android 10 GSI + Magisk 27.0）；把它 dd 回 `boot`（p29）即可恢复原 Android；如果 userdata 已被 Linux rootfs 覆盖，恢复 Android 时首次启动会重建 userdata（原 Android 数据本来只有 155 MiB，无关紧要），也可以用 `D:\刷机\seewo_xp11h平板\原来机备份包\` 的原始分区或 SP Flash Tool + 刷机包全量恢复。
+
+### 8.8 2026-12-26 晚：单次启动 8 核、57.77 Hz、充电、时间/息屏、Docker、手电筒、键盘/Chrome、Wi‑Fi 启动竞态
+
+**单内核直启 8 核（boot p29）**
+- 之前 boot p29 是 base 内核（1 核）再由 `xp11h-kexec-wifi.service` kexec 到 wifi 内核（8 核），两次启动。
+- 直接做单次启动的关键：boot 镜像里的 DTB 必须是**内核直接编译**的 `mt6771-seewo-xp11h.dtb`
+  （带 `mt6771-seewo-xp11h-lk-compat.dtsi`，**不带任何 `mblock-*` 节点**）。
+  - 第一次尝试用了 kexec 的 `kexec-wifi-final.dtb`（从 stock DT 补了 14 个 `mblock-*`/`reserve-memory-*` 节点），
+    刷入后 LK 无限重启；从 expdb（p4）读到 `reserved_memory_conflict_check:1168 failed i:11 0:1:1:1` 与
+    `reserved_memory_conflict_check fatal error keep while (1)`。
+  - 恢复办法：SP Flash Tool + `MT6771_recover_boot_only_scatter.txt` 只刷 boot。
+  - 正确镜像：`boot_xp11h_wifi8_docker4.img`（32 MiB，sha256 `88cbaf2cbd09a0243f2c8e5ff2042c1ab4ffecc4ecb9fa6d9be9f086615b5989`）
+    = gzip(`Image-docker4` 50,700,800 B，sha256 `f9a90100a4acb884509e357f8db217b989da84de5d9992e8a643e20e6f3cd3cb`)
+    + 上述 DTB + initramfs + cmdline `... maxcpus=8 regulator_ignore_unused ramoops.mem_size=0 ramoops.console_size=0`。
+  - 实测：`Linux 6.12.114-xp11h-wifi1 #21`，`smp: Brought up 1 node, 8 CPUs` @0.0235s，`nproc=8`，无 kexec 切换；
+    `/sys/bus/platform/devices` 无 `ramoops` 设备（关机卡死修复仍生效）；`systemd-analyze` = kernel 1.23s + userspace ~9.2s。
+
+**显示：回退原厂 57.77 Hz 时序**
+- 面板原厂：153.333 MHz 像素时钟，htotal 1364（hfp 80 / hsa 24 / hbp 60），vtotal 1946（vfp 14 / vsa 2 / vbp 10）
+  → 57.77 Hz。DRM 当前模式：`"1200x1920": 58 153333 1200 1280 1304 1364 1920 1934 1936 1946`。
+- 四种 60 Hz/90 Hz 尝试均失败并已回退：vfp=4 或 hfp=29（压 blanking）→ 边框一条细花屏；
+  157 MHz / 159.261 MHz（保持 porch 提时钟）→ 整屏块状闪烁。已写入 `patches/0083`（57.77 Hz）。
+- 无花屏/闪烁，用户确认显示正常。
+
+**充电：MT6370 ICHG/输入限流（patches/0093）**
+- 原因：mainline `mt6370-charger` 在 `mt6370_chg_init_setting()` 里把 ICHG 设成 900 mA（workaround 最小值）后再没改，
+  IAICR 一直是上电默认 500 mA；BC12 检测完也不更新 IAICR。寄存器实测 0x113=0x22（IAICR=500 mA）、0x117=0x20（ICHG=900 mA），
+  电池电流只有 0.2 A 左右，边用边充赶不上耗电。
+- 修复（`patches/0093`）：init 里 ICHG=2 A；BC12 完成后按端口类型设 IAICR：SDP 0.5 A、CDP 1.5 A、DCP 2 A、
+  Samsung 2 A 类型（USB_STAT=6，部分 PC/充电器口会报这个值，归为 DCP）1.5 A、未知 0.5 A。
+- 实测（接 PC 口，被识别为 Samsung 2 A 类型→DCP）：`usb_type=Unknown SDP [DCP] CDP`，`input_current_limit=1500000`，
+  `constant_charge_current=2000000`，电池 `current_now` 从 0.2 A 升到约 1.1–1.25 A（cap 持续上涨）。充满/用原装头走 DCP 时输入可到 2 A。
+- 注：接 PC USB 口时仍受端口供电能力限制（BC12 报 DCP 类才给 1.5 A）；用 5V/2A 充电头效果最好。
+
+**时间 / NTP**
+- 默认时区是 UTC、且镜像里没装 `systemd-timesyncd`。修复：`timedatectl set-timezone Asia/Shanghai`；安装并启用 `systemd-timesyncd`。
+- 本地网络到 `ntp.ubuntu.com`（185.125.190.x）UDP 123 超时，而 `ntp.aliyun.com`(203.107.6.88)、`ntp.tencent.com`(106.55.184.199)、
+  `cn.pool.ntp.org` 正常。写 `/etc/systemd/timesyncd.conf.d/10-xp11h.conf`：
+  `NTP=ntp.aliyun.com ntp.tencent.com cn.pool.ntp.org`，`FallbackNTP=` 同上。
+- 竞态修复：重启后 `systemd-timesyncd` 曾因 `DefaultDependencies=no` 在 dbus 之前启动，报
+  `Failed to connect to bus: Permission denied` 5 次后 `start-limit-hit` 变 failed。drop-in（`systemd-timesyncd.service.d/10-xp11h.conf`）
+  只加 `RestartSec=3`、`StartLimitBurst=20`（**不能加 `After=dbus.socket`**：dbus.socket 在 sysinit.target 之后，会形成 ordering cycle 被 systemd 丢弃）。
+  实测重启后 active 且 `System clock synchronized: yes`，`Server: 106.55.184.199 (ntp.tencent.com)`。
+- `accounts-daemon` 重启后曾因 `Failed to set up mount namespacing: /run/systemd/seats: No such file or directory`（226/NAMESPACE）失败；
+  drop-in `accounts-daemon.service.d/10-xp11h-after-logind.conf` 加 `After=systemd-logind.service` 后正常。
+
+**自动息屏**
+- gsd-power 读取 `org.gnome.desktop.session idle-delay`。在 admin 上设置：`idle-delay=120`、`screensaver idle-activation-enabled=true`、
+  `idle-dim=true`、`lock-enabled=false`。实测空闲后 `/sys/class/drm/card0-DSI-1/dpms=Off`（DPMS 关屏；backlight 节点仍保留亮度值），
+  唤醒后恢复 `On`；触屏即可唤醒。
+- 说明：Phosh 下设置入口在 GNOME 设置→电源（“屏幕空白”总开关），没有单独的“分钟数”UI 控件；分钟数用 gsettings/dconf（已写入 `xp11h-provision-admin`）。
+
+**账户、键盘/中文、Chrome、btop**
+- 默认账户 `admin`/`password`（uid 1000，sudo/audio/video/render/input/i2c/docker 等组），SDDM 自动登录 admin → Phosh；root 仍可用 `sudo -i`/`su -`（密码 `password`）。
+- 屏幕键盘 Phosh 0.58 Stevia：中文走 **uim completer**；装 `phosh-osk-stevia-uim uim-data uim-pinyin uim-anthy ibus-gtk3`；
+  输入源 `[('xkb','us'),('ibus','uim:cn')]`；`mobi.phosh.osk.Completers default='hunspell'`；`gtk-im-module=''`；
+  `/etc/environment` 去掉 `GTK_IM_MODULE/QT_IM_MODULE/XMODIFIERS`（否则 GTK 应用绕过 Wayland text-input，首页搜索框不弹键盘）；
+  去掉 admin/root 的 ibus 自启动与 `~/.config/environment.d/10-ibus.conf`。键盘收起手势=在键盘上向下滑（无收起按钮），长按底部 home bar 再弹出；Stevia 语言菜单有 English (US) / China (py)。
+- Chrome：`/usr/local/bin/google-chrome-root` 包装脚本（root 时 `--no-sandbox --test-type --password-store=basic`，非 root 只 `--password-store=basic`），
+  desktop Exec 指向它；删 `/root/.local/share/keyrings`。admin 下实测正常、无“需要认证”弹窗、无 `--no-sandbox` 警告条。
+- btop 行数：用户要求 24 行（原 22 行）。给 admin 设 `monospace-font-name='Monospace 10'`，实测最大化终端 **25 行 × 118 列**（`stty size`）。
+
+**Docker（已安装并实测）**
+- 安装 `docker.io` 29.7.2（含 containerd 2.3.4、runc 1.5.1），默认 enable/active，`docker0` 172.17.0.1/16。
+- 内核配置（`configs/xp11h.fragment`）：`CFS_BANDWIDTH`、`BLK_DEV_THROTTLING`、`BLK_CGROUP_IOCOST` 以及一整套 nftables/netfilter/xt 模块
+  （`NF_TABLES`、`NFT_*`、`NFT_COMPAT`、`nf_nat`、`iptable_nat`、`br_netfilter` 等）；旧内核只有 `=y` 的 vmlinux，没有把 `=m` 的标准模块装进 rootfs，
+  这次 `modules_install` 把 1300+ 个模块装进 `/lib/modules/6.12.114-xp11h-wifi1/` 并 `depmod`。
+- 实测：`docker version` client/server 29.7.2；`Storage Driver: overlayfs`、`Cgroup Driver: systemd`、cgroup v2（cpuset cpu io memory hugetlb pids）；
+  busybox-static 导入镜像后 `docker run --rm`、`--memory 64m --cpus 1`、默认 bridge（172.17.0.2）、自定义 bridge 网络（172.18.0.2）、`--network host` 均通过。
+- **ABI 教训**：开启 `VXLAN`/`IPVLAN`（`select NET_L3_MASTER_DEV`）会让 `struct net_device` 在 `ieee80211_ptr`/`dev_addr` 前多一个字段，
+  预编译 `wlan_drv_gen3.ko` 偏移全错：`wlanProbe` 在 `kalUpdateMACAddress` 空指针 Oops（`ldr x0,[prDevHandler+1008]` 得到 NULL），
+  或 `wlan0` 注册但无 `phy80211`、NetworkManager 当成 ethernet。`NET_CLS_CGROUP`（选 `CGROUP_NET_CLASSID`）与 `CGROUP_NET_PRIO` 也会往
+  `struct net_device` 插字段。最终不启用这些选项，并由 `wsl_fix_abi_kbuild2.sh` 校验 `net_device` 相关守卫配置与旧内核完全一致（`CONFIG_VLAN_8021Q=m`、
+  `BRIDGE_VLAN_FILTERING=y`、`GARP/MRP=m` 等也恢复）。因此当前不支持 Docker overlay(VXLAN)/ipvlan 网络，单机 bridge 网络完全可用。
+
+**手电筒（MT6370 flash LED）**
+- mainline 有 `drivers/leds/flash/leds-mt6370-flash.c`，启用 `CONFIG_LEDS_CLASS_FLASH=y`、`CONFIG_LEDS_MT6370_FLASH=y`，
+  DT 在 `pmic@34` 下加 `flashlight` 节点（`mediatek,mt6370-flashlight`）和 `led@0`（`function="flash"`、`color=white`、
+  `led-sources=<0 1>` 两通道联合、`led-max-microamp=<500000>`、`flash-max-microamp=<2000000>`、`flash-max-timeout-us=<512000>`）。
+- 启动后 `/sys/class/leds/white:flash` 出现，`max_brightness=39`；写 `brightness=39`：`FLEDEN(0x17E)` 0x00→0x0b（TORCHEN + 两路 FLCSEN），
+  `FLEDITOR(0x175)` 0x01→0x13（两通道各约 262 mA）；写 0 后 FLEDEN 回 0。名称符合 Phosh torch-manager 的 `*:flash*` 匹配，
+  快捷设置里应出现手电筒按钮；**物理 LED 是否点亮待用户目视确认**。
+
+**Wi‑Fi 启动竞态与 `t1100_pwr_on_done`**
+- 新内核/新模块条件下重启后偶发 `wlan0` 不出来：日志 `t1100-wifi-func-on: ioctl ret=-1 errno=14`、`OPID(32) timeout`，
+  dmesg `wmt_core_stp_init: no hif info`。原因：`t1100-wifi-start` 在 `modprobe wlan_drv_gen3` 后立刻 func-on，
+  抢在 wmt_drv 的异步 boot-work（`WMT_OPID_HIF_CONF` → `WMT_OPID_PWR_ON` 下载两份 ROMv4 补丁）完成之前。
+- 修复（`rootfs-overlay/usr/local/sbin/t1100-wifi-start`）：先等待 `WMT_OPID_PWR_ON (BTIF STP, ROM patch) -> 1`（dmesg，最长 40s；0 为失败）再调用 func-on；
+  同时 `WLAN_PARAMS` 里的 `t1100_pwr_on_done` 改为 **1**（与 `modprobe.d/99-t1100-wifi.conf` 一致；=0 时 wlanProbe 会重复操作 CONSYS）。
+  `t1100-wifi-early.service` 的 `TimeoutStartSec` 提到 120。
+- 实测修复后重启：`t1100-wifi-start: func on (ioctl)` → `t1100-wifi-func-on: wlan0 is up (attempt 1)` → `helper rc=0`，
+  `wlan0 UP 192.168.100.174/24`，`nmcli` 显示 `wifi 100 (connected)`。
+- 另外注意：**编辑/上传脚本必须用 LF 换行**。Windows 工作区的 `t1100-wifi-start` 曾被 edit 保留为 CRLF，上传后 systemd 报
+  `Failed to execute /usr/local/sbin/t1100-wifi-start: No such file or directory`（shebang 变成 `#!/bin/sh\r`），导致 Wi‑Fi 服务根本不执行；
+  上传前需 `CRLF=0`。
+
+**护眼/耳机/摄像头现状（2026-12-26 晚）**
+- 护眼 EM3071x：stock 内核有驱动且 probe OK（i2c1 0x49，IRQ GPIO6）；mainline i2c1 只有 0x68（MPU-6500），0x49 无 ACK；
+  已试 100k/400k、11 个候选 MT6358 电源轨、i2c-12 mux 均无效；DT 已加 `alsps@49 { compatible = "everlight,em3071x"; }`（patches/0094，groundwork）。
+  尚需查供电/使能时序并写 mainline IIO ALS/PS 驱动；IR TX 未做。
+- 3.5mm 耳机：MT6358 accdet 无 mainline 驱动，未做（OPPO 参考 `drivers/misc/mediatek/accdet/mt6358/`）。
+- 前后摄像头：mainline 无 MT6771 camsys/ISP；vendor 相机库显示 GC13023 MIPI RAW sensor，未做。
+- 麦克风：已可用（`pcmC0D1c`，MT6358 microphone，默认增益偏小），见上文 8.7。
+
+**镜像 / Release（2026-12-26 晚）**
+- 设备端重新生成 rootfs 镜像（`/root/rebuild2.sh` → `/root/mkimg.sh`），内容包含：admin 账户 + uim 拼音 + Chrome wrapper + 旋转矩阵 +
+  Monospace 10 + 息屏/时区/NTP drop-ins + Wi‑Fi 启动修复 + timesyncd/accounts-daemon drop-ins + Docker 29.7.2 + 全量内核模块（1322 kernel + 10 updates）。
+- 新 boot：`boot_xp11h_wifi8_docker4.img`（32 MiB，sha256 `88cbaf2c…5b5989`）；旧 boot 备份：`/root/boot-p29-backup.img`（原来的 base/cpufreqmod boot）、
+  `/root/boot-p29-wifi8-v2-backup.img`（`bb039044…a3e91f3`）、`/root/boot-p29-docker1-backup.img`（`2a16977a…9fd56`）、
+  `/root/boot-p29-docker2-backup.img`（`accef7c7…39ebaf`）。镜像与分卷哈希见 `FLASHING.md` / `SHA256SUMS.txt`。

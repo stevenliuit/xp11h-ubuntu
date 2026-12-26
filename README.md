@@ -13,32 +13,43 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 
 | 项目 | 状态 |
 |---|---|
-| 内核 | 6.12.114（mainline + `patches/`，`LOCALVERSION=-xp11h-wifi1`） |
-| 显示 | 1200×1920 竖屏（Himax HX8279D，面板原生竖屏），Phosh 桌面 |
+| 内核 | 6.12.114（mainline + `patches/0001..0094`，`LOCALVERSION=-xp11h-wifi1`） |
+| 启动 | **单次启动直接 8 核**：boot p29 放 wifi 内核 + 内核直编 DTB（无 mblock）+ initramfs，不再 kexec 两遍启动 |
+| 显示 | 1200×1920 竖屏（Himax HX8279D），原厂 153.333 MHz 时序 = **57.77 Hz**（60 Hz/90 Hz 会花屏/闪烁，面板不支持） |
 | 触摸 | Goodix GT9110（方向已校准） |
-| CPU | **8 核全部在线**（4×A73 + 4×A53），mediatek-cpufreq 793–1989 MHz schedutil |
-| Wi‑Fi | MT6631（CONSYS），2.4G/5G，NVRAM 从 `/mnt/vendor/nvdata/APCFG/APRDEB/WIFI` 读取 |
+| CPU | 8 核全部在线（4×A73 + 4×A53），mediatek-cpufreq 793–1989 MHz schedutil |
+| Wi‑Fi | MT6631（CONSYS），2.4G/5G，自动连接；启动竞态已修（等 wmt_drv PWR_ON 完成再开 WLAN） |
 | 蓝牙 | 经典 BR/EDR 正常；**BLE 扫描被控制器固件拒绝**（0x12 Command Disallowed）；出厂 BD 地址已恢复（HCI 0xFC1A） |
-| 音量键 | 音量- = KPD（`xp11h_kpd`），音量+ = PMIC HOMEKEY（DT 改为 `KEY_VOLUMEUP`），电源 = PWRKEY |
-| 声卡 | MT6771 AFE + MT6358 codec（`mt6771-mt6358`），PipeWire 以 root 运行，音量键可调音量 |
-| 扬声器 | ⚠️ 仍未出声：XP11H 用 Richtek RT5509 smart PA（I2C6 0x34，AP 的 I2S1），mainline 缺驱动 |
-| 重力感应 | ✅ InvenSense MPU-6500（i2c1 0x68）+ iio hrtimer 触发 + iio-sensor-proxy（Phosh 可旋转） |
-| 耳机孔 | ⚠️ 未适配：原厂 `mediatek,pmic-accdet`（MT6358 附件检测）无 mainline 驱动 |
-| 红外（护眼） | ⚠️ 未适配：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ i2c1 0x49 `alsps`（总线上无应答） |
-| SD 卡 | ✅ MSDC1 已启用（4-bit UHS-I，卡检测 GPIO3） |
-| 充电 | MT6370（经 MT6358/MT6370 ADC），USB Type‑C |
-| 启动 | 上电 → boot 分区 base 内核（`maxcpus=1`）→ 自动 `kexec` → 8 核 Wi‑Fi/蓝牙内核 → Phosh，无需 SSH |
-| 系统语言 | `zh_CN.UTF-8`；中文字体 + ibus-libpinyin/ibus-table-wubi；root 密码 `password` |
+| 音量/电源键 | 音量- = KPD（`xp11h_kpd`），音量+ = PMIC HOMEKEY（`KEY_VOLUMEUP`），电源 = PWRKEY |
+| 声卡/麦克风 | MT6771 AFE + MT6358 codec（`mt6771-mt6358`），录音实测有信号 |
+| 扬声器 | 用户实测已出声（RT5509 驱动 `patches/0091`/`0092` 已编入；i2c6 0x34 仍无 ACK，根因待查） |
+| 手电筒 | MT6370 flash LED → `/sys/class/leds/white:flash`（Phosh 快捷开关可发现；物理发光待用户确认） |
+| 重力感应/旋转 | MPU-6500（i2c1 0x68），iio-sensor-proxy 轮询；udev 方向矩阵已校准（Phosh 自动旋转正常） |
+| 充电 | MT6370：充电电流 2 A，输入限流按端口类型（DCP 2 A / CDP 1.5 A / SDP 0.5 A）；实测电池电流约 1.1–1.25 A |
+| 时间 | 时区 `Asia/Shanghai`，NTP 用 aliyun/tencent/cn.pool（默认 ubuntu NTP 本地不通），`System clock synchronized: yes` |
+| 息屏 | 空闲 2 分钟自动 DPMS Off，先调暗，不锁屏 |
+| Docker | `docker.io` 29.7.2，overlayfs + systemd cgroup v2；bridge 网络与 `--memory/--cpus` 实测可用（VXLAN/IPVLAN 因 vendor Wi‑Fi 模块 ABI 未开启） |
+| 系统/键盘 | 默认账户 `admin` / `password`（自动登录，root 可 `sudo -i`，密码 `password`）；Stevia 键盘 + uim 拼音（China (py)）；Chrome 包装脚本无认证弹窗/无 `--no-sandbox` 警告；终端 Monospace 10（btop 25 行） |
+| 红外（护眼） | 未适配：EM3071x ALS/PS 在 mainline i2c1 0x49 无 ACK；IR TX 也无驱动 |
+| 耳机孔 | 未适配：MT6358 accdet 无 mainline 驱动 |
+| 前后摄像头 | 未适配：mainline 无 MT6771 camsys/ISP（sensor 为 GC13023） |
 
 ## 目录
 
 - `FLASHING.md` — **完整镜像与刷机说明**（只刷 `boot` 和 `userdata` 两个分区）
 - `docs/xp11h-port.md` — XP11H 移植日志（中文，含全部实测与已知缺口）
-- `docs/STATUS.md` — 当前状态与历史摘要
+- `docs/STATUS.md` — 当前状态、启动链、系统设置、关键补丁
 - `docs/hardware.md` — XP11H 硬件说明
 - `patches/` — 内核补丁序列（`patches/series`）
-- `configs/` — 内核配置片段（`xp11h.fragment` / `xp11h-wifi.fragment`）
-- `rootfs-overlay/` — 覆盖进 rootfs 的 systemd 服务、脚本、配置
+- `configs/` — 内核配置片段（`xp11h.fragment` 等；含 Docker/LED 与 net_device ABI 约束说明）
+- `rootfs-overlay/` — 覆盖进 rootfs 的 systemd 服务、脚本、配置（含 `xp11h-provision-admin`）
 - `bt/` — `t1100_bt`（XP11H 蓝牙 HCI over STP/BTIF，含 NVRAM 地址设置）
 - `scripts/` — 构建/打包脚本
 - `tools/` — 辅助工具（`device/ctl*` 等）
+
+## 重新生成 rootfs 后的默认项
+
+- 默认账户 `admin` / `password`，SDDM 自动登录 `admin` → Phosh；root 密码 `password`。
+- 中文拼音键盘：Stevia → 语言菜单 China (py)；`rootfs-overlay/usr/local/sbin/xp11h-provision-admin` 可幂等重放
+  账户、时区/NTP、息屏、字体、输入源、旋转矩阵、accel 服务禁用等设置。
+- 只刷 `boot`（p29）和 `userdata`（p37），**不要刷** preloader/lk/tee/nvram/md1img/seccfg。
