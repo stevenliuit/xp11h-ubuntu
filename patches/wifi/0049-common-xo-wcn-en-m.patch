@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: XP11H port <port@xp11h.local>
+Date: Sat, 26 Dec 2026 07:30:00 +0300
+Subject: [PATCH] common: mt6771: set EXTBUF2_EN_M for the XO_WCN 26 MHz buffer
+
+On Seewo XP11H (tb8788p1_64_bsp) the T1100 XO_WCN sequence (mode
+WCN_EN_M=0, SRCLKEN_IN3_EN=1, pwrap DCXO_CONN_ENABLE=1) leaves the
+MT6358 buffer 2 off.  SPM still reports the CONN domain powered and the
+CONN registers read back as 0 (chip id 0x18070008 = 0), even after a
+full power cycle.  Setting EXTBUF2_EN_M (DCXO_CW00 bit 5) turns the
+26 MHz reference on and chip id becomes 0x0788, cpupcr 0x1170, WFDMA
+0x180f000c = 0xa07f0000.
+---
+--- a/common_main/platform/mt6771.c
++++ b/common_main/platform/mt6771.c
+@@ -457,6 +457,8 @@
+ #define T1100_XO_EXTBUF2_MODE_MASK	0x3
+ #define T1100_XO_EXTBUF2_MODE_SHIFT	3
+ #define T1100_XO_EXTBUF2_WCN_EN_M	0x0
++/* XP11H: mode WCN_EN_M alone is not enough, EXTBUF2_EN_M (bit 5) must be 1 */
++#define T1100_XO_EXTBUF2_EN_M_BIT	(1 << 5)
+ #define T1100_RG_SRCLKEN_IN3_EN_MASK	0x1
+ #define T1100_RG_SRCLKEN_IN3_EN_SHIFT	0
+ 
+@@ -509,12 +511,22 @@
+ 	}
+ 
+ 	if (pmic) {
+-		/* DCXO buffer 2: request source = WCN (WCN_EN_M) */
++		/*
++		 * DCXO buffer 2: WCN_EN_M mode (bits[4:3]=0) and EXTBUF2_EN_M
++		 * (bit 5) = 1.  XP11H measured: with bit 5 left 0 (as on T1100)
++		 * the 26 MHz WCN buffer never turns on, the SPM still reports the
++		 * CONN domain as powered (0x1000632c=0x10d, 0x10006180 bit1/30
++		 * set) but every CONN register reads 0, chip id 0x18070008
++		 * included.  With bit 5 set, chip id reads 0x788, cpupcr 0x1170
++		 * and WFDMA 0x180f000c = 0xa07f0000.
++		 */
+ 		ret = regmap_update_bits(pmic, T1100_MT6358_DCXO_CW00,
+-					 T1100_XO_EXTBUF2_MODE_MASK <<
+-					 T1100_XO_EXTBUF2_MODE_SHIFT,
+-					 T1100_XO_EXTBUF2_WCN_EN_M <<
+-					 T1100_XO_EXTBUF2_MODE_SHIFT);
++					 (T1100_XO_EXTBUF2_MODE_MASK <<
++					  T1100_XO_EXTBUF2_MODE_SHIFT) |
++					 T1100_XO_EXTBUF2_EN_M_BIT,
++					 (T1100_XO_EXTBUF2_WCN_EN_M <<
++					  T1100_XO_EXTBUF2_MODE_SHIFT) |
++					 T1100_XO_EXTBUF2_EN_M_BIT);
+ 		if (ret)
+ 			WMT_PLAT_PR_ERR("DCXO_CW00 mode write failed(%d)\n", ret);
+ 
