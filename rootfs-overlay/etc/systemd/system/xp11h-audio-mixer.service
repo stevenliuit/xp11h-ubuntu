@@ -1,0 +1,12 @@
+[Unit]
+Description=Route the MT6358 codec to the loudspeaker on the Seewo XP11H
+After=alsa-restore.service sound.target
+Wants=alsa-restore.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/xp11h-audio-mixer.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
