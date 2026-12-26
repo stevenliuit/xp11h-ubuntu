@@ -1,18 +1,18 @@
 # XP11H Ubuntu 26.10 + Phosh — 完整镜像与刷机说明
 
 设备：Seewo XP11H（MT6771/MT8788，10.1" 1200×1920，eMMC 120 GiB）。
+镜像日期：2026-12-26（晚版：单次启动 8 核 + admin/uim 拼音/Chrome/旋转/息屏/时区 NTP/Docker/手电筒/充电 2 A）。
 
 ## 需要刷写的分区（只有两个）
 
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |
 |---|---|---|---|---|
-| `boot` | `/dev/mmcblk0p29` | 32 MiB | base 内核（LOCALVERSION 为空）+ initramfs（RNDIS 网络 + 首启扩容） | `boot_xp11h_cpufreqmod.img` |
-| `userdata` | `/dev/mmcblk0p37` | 109 GiB | 完整 Ubuntu 26.10 + Phosh rootfs（3.7 GiB 已用） | `xp11h-rootfs-20261226.img.gz.001 … .021`（64 MiB 分卷，合并解压后即原始 ext4 镜像） |
+| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #21，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker 支持）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | `boot_xp11h_wifi8_docker4.img`（sha256 `88cbaf2cbd09a0243f2c8e5ff2042c1ab4ffecc4ecb9fa6d9be9f086615b5989`） |
+| `userdata` | `/dev/mmcblk0p37` | 109 GiB | Ubuntu 26.10 + Phosh rootfs（含 Docker、内核模块、admin 账户等） | `xp11h-rootfs-20261226.img.gz.001 … .26`（64 MiB 分卷，合并解压后即原始 ext4 镜像） |
 
 **不要刷**：`preloader`、`lk`/`lk2`、`tee1`/`tee2`、`nvram`、`md1img`、`seccfg`、`proinfo`、`nvcfg`、`nvdata` 等。
 `nvdata`（p7）里的 `APCFG/APRDEB/{WIFI,WIFI_CUSTOM,BT_Addr}` 原机已有，rootfs 里
-`/mnt/vendor/nvdata/APCFG/APRDEB/` 也放了一份副本（Wi‑Fi 5G 的 NVRAM 与蓝牙地址
-从这里读取）。
+`/mnt/vendor/nvdata/APCFG/APRDEB/` 也放了一份副本（Wi‑Fi 5G 的 NVRAM 与蓝牙地址从这里读取）。
 
 ## 下载镜像与合并分卷（GitHub Release）
 
@@ -20,11 +20,11 @@ Release 页：`https://github.com/stevenliuit/xp11h-ubuntu/releases/tag/v2026.12
 
 发布资产：
 
-- `boot_xp11h_cpufreqmod.img` — 刷到 `boot`
-- `xp11h-rootfs-20261226.img.gz.001` … `xp11h-rootfs-20261226.img.gz.021` — rootfs 镜像分卷（前 20 个 64 MiB，最后一个约 13 MiB；镜像已包含 2026-12-26 的关机卡死修复，即 kexec cmdline 不再带 pstore/ramoops）
+- `boot_xp11h_wifi8_docker4.img` — 刷到 `boot`
+- `xp11h-rootfs-20261226.img.gz.001` … `xp11h-rootfs-20261226.img.gz.026` — rootfs 镜像分卷（前 25 个 64 MiB，最后一个 约 34.9 MiB（36,566,621 字节）；含 2026-12-26 晚全部修复）
 - `SHA256SUMS.txt` — 合并后的完整镜像、boot 镜像以及**每个分卷**的 sha256
 
-把 21 个分卷放到同一目录后合并（**必须按 001→021 顺序**）：
+把 26 个分卷放到同一目录后合并（**必须按 001→026 顺序**）：
 
 ```sh
 # Linux / WSL
@@ -35,26 +35,27 @@ gunzip -k xp11h-rootfs-20261226.img.gz   # 得到 xp11h-rootfs-20261226.img
 
 ```bat
 :: Windows cmd
-copy /b xp11h-rootfs-20261226.img.gz.001+...（依次写到 .021） xp11h-rootfs-20261226.img.gz
+copy /b xp11h-rootfs-20261226.img.gz.001+...（依次写到 .026） xp11h-rootfs-20261226.img.gz
 :: 再核对 SHA256SUMS.txt 中 xp11h-rootfs-20261226.img.gz 的 sha256，然后解压（7-Zip 或 gzip）
 ```
 
-合并后的 `xp11h-rootfs-20261226.img.gz` 应为 **1,355,569,345 字节**，
-sha256 `304a14f95373455fafa03acae6a259f8cc6c8779988d2378c87241709f6aedce`；
-解压得到的 `xp11h-rootfs-20261226.img`（约 3719 MiB，ext4 label `xp11h-root`）就是可以
+合并后的 `xp11h-rootfs-20261226.img.gz` 应为 **1,714,288,221 字节**，
+sha256 `55882348e3a1ac5b53dd5d4c39f09fd5fa8642124ef4ce11a80e097a4ffaaa25`；
+解压得到的 `xp11h-rootfs-20261226.img`（约 4534 MiB（4.43 GiB），ext4 label `xp11h-root`）就是可以
 直接 `dd` / SP Flash Tool 刷进 `userdata`（p37）的原始镜像（首次开机会自动扩到整个分区）。
-镜像内的 `/usr/local/sbin/xp11h-kexec-wifi` 已去掉 pstore/ramoops 参数，`/lib/modules/6.12.114-xp11h-wifi1/updates/rt5509/`
-预装了 `snd-soc-rt5509.ko` 和 `snd-soc-mt6771-rt5509.ko`（可供后续 RT5509 调试）。
+镜像内 `/lib/modules/6.12.114-xp11h-wifi1/` 预装了完整内核模块（`kernel/` 1322 个）+ `updates/`（wifi/mpu/cpufreq/kpd/rt5509 共 10 个）。
 
 ## 刷写方法
 
 ### 方式 A：从当前已启动的 Linux 上直接 dd（推荐，最快）
 
 ```sh
-# boot（把镜像放到设备 /tmp 后）
-dd if=/path/to/boot_xp11h_cpufreqmod.img of=/dev/mmcblk0p29 bs=4M conv=fsync
+# boot（把镜像放到设备 /tmp 或 /root 后；先备份当前 p29 并核对 sha256！）
+dd if=/dev/mmcblk0p29 of=/root/boot-backup.img bs=1M
+dd if=boot_xp11h_wifi8_docker4.img of=/dev/mmcblk0p29 bs=1M conv=fsync
+dd if=/dev/mmcblk0p29 bs=1M 2>/dev/null | sha256sum   # 应等于 88cbaf2c…5b5989
 # rootfs（gunzip 后写入 p37）
-gunzip -c /path/to/xp11h-rootfs.img.gz | dd of=/dev/mmcblk0p37 bs=4M conv=fsync
+gunzip -c xp11h-rootfs-20261226.img.gz | dd of=/dev/mmcblk0p37 bs=4M conv=fsync
 sync && reboot
 ```
 
@@ -62,10 +63,11 @@ sync && reboot
 
 用仓库里的分区表（`MT6771_Android_scatter.txt` 同款），只勾选：
 
-- `boot` → `boot_xp11h_cpufreqmod.img`（地址 0x0，分区 `boot`）
-- `userdata` → 解压 `xp11h-rootfs.img.gz` 得到 rootfs 镜像
+- `boot` → `boot_xp11h_wifi8_docker4.img`（分区 `boot`，p29）
+- `userdata` → 解压 `xp11h-rootfs-20261226.img.gz` 得到 rootfs 镜像
 
-其余分区一律**不勾**。
+其余分区一律**不勾**。直启 boot 若实验失败导致无限重启，可用
+`MT6771_recover_boot_only_scatter.txt` 只刷 boot 救回（SP Flash Tool，boot 分区地址 0x0）。
 
 ### 方式 C：`fastboot flash boot` / `fastboot flash userdata`
 
@@ -73,47 +75,46 @@ sync && reboot
 
 ## 启动流程（刷完后的表现）
 
-1. LK 启动 `boot` 分区里的 base 内核（`maxcpus=1`，无 CFG80211/BT），挂载 rootfs。
-2. rootfs 里 `xp11h-kexec-wifi.service` 用 `kexec` 把 wifi 内核（8 核、带
-   Wi‑Fi/蓝牙/声卡/加速计驱动）装进内存并切换。
-3. wifi 内核再启动 rootfs：Phosh 自动登录 root（密码 `password`），
-   `t1100-wifi-early` / `t1100-bt` / `xp11h-audio-mixer` / `xp11h-accel` /
-   `iio-sensor-proxy` 全部自动拉起。全程无需 SSH，约 75–95 秒到桌面。
+1. LK 直接启动 `boot` 分区里的 **wifi 内核**（`Image-docker4`，8 核，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED 支持全部就绪）+
+   内核直编 DTB（`mt6771-seewo-xp11h.dtb`，带 lk-compat，**不含 `mblock-*` 节点**）+ initramfs；
+   cmdline 末尾 `maxcpus=8 regulator_ignore_unused ramoops.mem_size=0 ramoops.console_size=0`
+   （中和 LK 自带 ramoops，避免关机时 WMT pstore 写入 Oops 卡死）。
+2. 只启动一次：`smp: Brought up 1 node, 8 CPUs` @0.023s，**不再 kexec 两遍**。`systemd-analyze` 实测 kernel 1.23s + userspace ~9–10s。
+3. 服务自动拉起：`t1100-wifi-early`（先等 wmt_drv PWR_ON 完成再 func-on）→ `t1100-bt` → `xp11h-audio-mixer` →
+   `iio-sensor-proxy`（MPU-6500 轮询；`xp11h-accel.service` 保持 disabled）→ `bluetooth` → `systemd-timesyncd`（3s 重试）→
+   `accounts-daemon`（After logind）→ `docker` → `sddm` 自动登录 **admin** → Phosh。
+4. 开机后 `wlan0` 自动连接（当前测试环境 192.168.100.174），NTP 同步到 `ntp.tencent.com/aliyun`，`docker0` 172.17.0.1/16。
 
 ## 首次开机注意
 
-- 密码：`password`（root）。
-- 默认语言：`zh_CN.UTF-8`，输入法：ibus-libpinyin（超空格切换中英文）。
-- 屏幕竖屏为面板原生方向（1200×1920）；重力感应由 MPU-6500 提供（Phosh 旋转）。
-- 首次启动 `xp11h-grow-root.service` 会把 ext4 扩到整个 userdata 分区。
-- **Chrome 打不开**：Phosh 以 root 自动登录，而 Chrome 以 root 运行必须加
-  `--no-sandbox`（否则报 `Running as root without --no-sandbox is not supported`）。
-  仓库 `rootfs-overlay` 已带 `/usr/local/bin/google-chrome-root` 包装脚本和
-  `/root/.local/share/applications/{google-chrome,com.google.Chrome}.desktop`
-  覆盖（Exec 指向包装脚本）。如果已刷的镜像里 Chrome 图标仍无反应，在平板上执行：
-
-  ```sh
-  printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable --no-sandbox "$@"\n' > /usr/local/bin/google-chrome-root
-  chmod 755 /usr/local/bin/google-chrome-root
-  sed -i 's#^Exec=/usr/bin/google-chrome-stable#Exec=/usr/local/bin/google-chrome-root#' \
-      /usr/share/applications/google-chrome.desktop /usr/share/applications/com.google.Chrome.desktop
-  mkdir -p /root/.local/share/applications
-  cp /usr/share/applications/google-chrome.desktop /usr/share/applications/com.google.Chrome.desktop \
-      /root/.local/share/applications/
-  update-desktop-database /usr/share/applications; update-desktop-database /root/.local/share/applications
-  ```
-
-  命令行同样可用：`google-chrome-root`（或 `google-chrome-stable --no-sandbox`）。
+- 默认桌面账户：`admin` / `password`（uid 1000，有 sudo/管理权限）。root 可用 `sudo -i` 或 `su -` 切换（root 密码也是 `password`）；
+  SSH `root@10.42.66.66` 密码 `password`（USB RNDIS）。
+- 默认语言 `zh_CN.UTF-8`。屏幕键盘 Stevia：语言菜单选 **China (py)** 为拼音；在键盘上**向下滑**收起，长按底部 home bar 再弹出。
+  `/etc/environment` 不设 `GTK_IM_MODULE`（否则 GTK 应用绕过 Wayland text-input，首页搜索框不弹键盘）。
+- 时区：`Asia/Shanghai`；NTP：`ntp.aliyun.com ntp.tencent.com cn.pool.ntp.org`（写在 `/etc/systemd/timesyncd.conf.d/10-xp11h.conf`）。
+- 自动息屏：空闲 2 分钟关屏（DPMS Off，先调暗，不锁屏；触屏唤醒）。修改分钟数：
+  `gsettings set org.gnome.desktop.session idle-delay 300`（admin 用户下）；总开关在 GNOME 设置→电源。
+- 终端字体 `Monospace 10`：最大化终端 25 行 × 118 列，btop 显示 24 行无压力。
+- Chrome：`/usr/local/bin/google-chrome-root` 包装脚本，root 时自动 `--no-sandbox --test-type --password-store=basic`，
+  不会出现“需要认证”弹窗或“不受支持的命令行标记 --no-sandbox”警告条；桌面图标与命令行均可直接打开。
+- 手电筒：`/sys/class/leds/white:flash`（MT6370 flash LED）；Phosh 快捷设置里应出现手电筒按钮。
+- 显示刷新率：原厂 57.77 Hz（DRM 显示 `58 153333 1200 1280 1304 1364 1920 1934 1936 1946`），无花屏/闪烁；**60 Hz/90 Hz 面板不支持**。
+- 充电：MT6370 充电电流 2 A，输入限流按端口类型（DCP 2 A / CDP 1.5 A / SDP 0.5 A / Samsung 2 A 类型 1.5 A）。
+  接 PC USB 口可能被限在 1.5 A；用 5V/2A 充电头走 DCP 时输入 2 A。实测电池电流约 1.1–1.25 A。
+- Docker：已装 `docker.io` 29.7.2 并开机自启（`admin` 在 docker 组，也可 `sudo docker`）。
+  `docker run --rm ...` 可用；仅支持单机 bridge 网络，**未开启 VXLAN/IPVLAN**（会改变 `struct net_device` 布局破坏预编译 Wi‑Fi 模块，见 `docs/STATUS.md` ABI 约束）。
+- 旋转：MPU-6500 方向矩阵由 `/etc/udev/rules.d/90-xp11h-accel-mount.rules` 设置（`0, 1, 0; -1, 0, 0; 0, 0, 1`），Phosh 自动旋转/锁定正常。
+- 首启自动扩容：`xp11h-grow-root.service` 把 ext4 扩到整个 userdata 分区。
+- 若要重放系统设置（账户、自动登录、时区、NTP、息屏、字体、输入源、旋转矩阵、禁用 accel 服务）：
+  `sudo /usr/local/sbin/xp11h-provision-admin`（幂等）。
 
 ## 已知缺口（未适配）
 
-- 扬声器：XP11H 用 Richtek RT5509 smart PA（I2C6 0x34）。mainline 版 RT5509 驱动
-  和独立 I2S1→RT5509 声卡驱动已移植（`patches/0091`、`0092`，编译通过，**尚未上机验证**）；
-  芯片目前在 i2c6 上不应答（待查 RESET_N/供电与 I2S1 接线），所以还没出声。
-  数字侧/PCM/PipeWire/音量键/麦克风（MT6358 录音）已全部可用。
+- 手电筒：系统侧 `white:flash` 已就绪，物理发光待目视确认。
+- 护眼 EM3071x（IR 光感/距离传感器）：stock 内核能探测，mainline i2c1 0x49 无 ACK；DT 节点已加（`patches/0094`），尚无 mainline 驱动；IR TX（irtx_pwm）也未做。
 - 3.5mm 耳机孔：原厂 `mediatek,pmic-accdet` 的 MT6358 accdet 驱动 mainline 没有。
-- 红外护眼：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ i2c1 0x49 的 `alsps`
-  光感/距离传感器无 mainline 驱动（alsps 当前在总线上无应答）。
-- 前后摄像头：均未适配（mainline 6.12 没有 MT6771 的 camsys/ISP 驱动）。
-- BLE：控制器固件拒绝 LE 扫描（`0x12 Command Disallowed`），纯 BLE 遥控器搜不到；
-  经典蓝牙与工厂 BD 地址正常。
+- 前后摄像头：均未适配（mainline 6.12 没有 MT6771 的 camsys/ISP 驱动；vendor 相机库显示 GC13023）。
+- BLE：控制器固件拒绝 LE 扫描（`0x12 Command Disallowed`），纯 BLE 遥控器搜不到；经典蓝牙与工厂 BD 地址正常。
+- RT5509 i2c6 0x34 仍无 ACK（虽然用户实测扬声器已有声音，具体路径/根因待查）。
+- Docker overlay(VXLAN)/ipvlan 网络：为保 vendor Wi‑Fi 模块 ABI 未开启（单机 bridge 正常）。
+- 重启时 admin 用户会话退出等待可能让 reboot 命令到真正重启多花约 90s（重启后启动本身 ~10s）。
