@@ -51,9 +51,14 @@ if [ -d /sys/devices/system/cpu ]; then
 	echo "xp11h-kexec-wifi: secondary CPUs offline (online=$online)"
 fi
 
+# NOTE: no pstore/ramoops in the kexec cmdline!  With ramoops console
+# enabled the wifi kernel oopses during shutdown when the MT6631 wmt_drv
+# prints an error while t1100-bt closes (osal_err_print -> printk ->
+# pstore_console_write -> ramoops_pstore_write -> persistent_ram_write ->
+# __memcpy_toio page fault).  That killed CPU1 in console context, hung
+# the shutdown and left the tablet frozen with only the USB gadget alive.
+# Without ramoops the same reboot completes cleanly in ~50-90 s.
 CMDLINE="root=/dev/mmcblk0p37 rootwait rw maxcpus=8 panic=10 loglevel=7 regulator_ignore_unused"
-CMDLINE="$CMDLINE pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000"
-CMDLINE="$CMDLINE ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000"
 
 "$KT/kexec" -c -l \
 	--dtb="$WIFI/kexec-wifi-dtb" \

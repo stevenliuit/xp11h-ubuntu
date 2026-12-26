@@ -483,9 +483,28 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
   i2c6 配 pinmux，控制器访问 0x34 一直超时；在设备上通过 pinctrl debugfs 把
   GPIO11/12 切到 func3 后，i2c6 立即能完成传输并对 0x34 返回 NACK（ENXIO），
   而其它候选脚（GPIO25/26、113/114、156/157 func3）仍然超时。对应 DTS pinmux
-  已写入 `work/mt6771-seewo-xp11h.dts`，生成新 `kexec-wifi-dtb` 并重启后
-  设备暂时失联（USB 网卡在、无 IP/SSH），等硬重启后确认 / 必要时用
-  `/root/kt/wifi/kexec-wifi-dtb.bak` 回滚。
+  已写入 `work/mt6771-seewo-xp11h.dts` 并重新生成 `kexec-wifi-dtb`；硬重启后实测
+  生效：`pin 11/12 ... 11005000.i2c function func3`，i2c6 立即返回 NACK（ENXIO），
+  8 核/服务/加速计/SD 卡主机都正常。RT5509 仍不应答（0x34 无 ACK），下一步查
+  RESET_N/供电。
+
+- **关机卡死（已定位并修复）**：加完 i2c6 pinmux 的那次 `reboot` 后设备"死了"
+  （USB 网卡在、无 IP/SSH，硬重启后才恢复）。查 journal（boot -2）看到 09:08:49
+  UTC 关机开始，`t1100-bt: close` → `wmt_drv` 的 `wmt_func_bt_off` 打印警告 →
+  `printk` → `console_flush_all` → `pstore_console_write` →
+  `ramoops_pstore_write` → `persistent_ram_write` → `__memcpy_toio` 在
+  ramoops 内存区发生 page fault（level 2 translation fault），CPU1 在 console
+  上下文里 oops，随后 RCU stall、关机永远走不完（只剩 initramfs 的 USB gadget）。
+  触发条件是 kexec cmdline 里的 `pstore.backend=ramoops ramoops.*`（`0x54410000`）。
+  **修复**：`/usr/local/sbin/xp11h-kexec-wifi` 的 kexec cmdline 去掉全部
+  pstore/ramoops 参数（`rootfs-overlay` 已同步）；修完立刻 `reboot` 实测
+  ~50 秒正常回到 8 核 wifi 内核。镜像 rootfs 已按此修复重新生成。
+
+- **冷启动时"只有 1 个核"是正常阶段**：boot 分区里的 base 内核故意
+  `maxcpus=1`（kexec 跳板，副核不能在线），约 4–6 秒后 `xp11h-kexec-wifi`
+  切到 wifi 内核（`maxcpus=8`），之后才是 8 核。开机前 ~10–30 秒看到
+  `nproc=1` / 在线 CPU=0 是 base 内核阶段；wifi 内核起来后
+  `nproc=8`、`online=0-7`。
 - **RT5509 扬声器驱动（已移植并编译通过，未上机验证）**：参考同 SoC 的 OPPO
   开源内核 `sound/soc/codecs/rt5509.c` 写成了 mainline ASoC component 驱动
   `sound/soc/codecs/rt5509.c` + `rt5509.h`（补丁 `0091`，配置
