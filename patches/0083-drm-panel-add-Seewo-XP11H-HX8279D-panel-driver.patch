@@ -1,7 +1,7 @@
 From d8ea68170f48330879f8b8444270c60dfdf52833 Mon Sep 17 00:00:00 2001
 From: xp11h-port <xp11h-port@localhost>
 Date: Fri, 25 Dec 2026 15:12:20 +0800
-Subject: [PATCH 1/2] drm/panel: add Seewo XP11H HX8279D panel driver
+Subject: [PATCH] drm/panel: add Seewo XP11H HX8279D panel driver
 
 Add a DRM MIPI-DSI panel driver for the 10.1" 1200x1920 HX8279D panel of
 the Seewo XP11H tablet (MT6771/MT8788).
@@ -10,21 +10,18 @@ The mode timings, GPIO sequence and 96-entry DSI init table are recovered
 from the stock Android vendor LCM driver fx_hx8279_qunchuang_wuxga_101,
 which the stock firmware selects at boot after reading chip id 0x8279:
 1200x1920, 137x217 mm, 4 lanes, RGB888, sync-event video mode,
-hsa=24 hbp=60 hfp=80, vsa=2 vbp=10 vfp=14 (159261 kHz pixel clock at
-60 Hz; the vendor PLL_CLOCK=460 gives about 58 Hz on the same totals).
+hsa=24 hbp=60 hfp=80, vsa=2 vbp=10 vfp=14.  The vendor PLL_CLOCK=460 gives
+153.333 MHz pixel clock = 153333 / (1364 * 1946) = 57.77 Hz.  This is the
+only timing that runs clean without artifacts on the XP11H:
+  - reaching 60 Hz by shrinking blanking (vfp=4 or hfp=29) garbles a thin
+    strip along one long edge;
+  - reaching 60 Hz by raising the pixel clock (157.000 or 159.261 MHz)
+    makes the whole panel flicker in patches;
+  - 90 Hz is not supported by this panel.
 The stock ODM node drives the panel enables on GPIO158 (pwr_en) and
 GPIO169 (pwr), reset on GPIO45 (active low); optional vpos/vneg bias
 rails are supplied by the MT6370 DSV regulators.
-
-Not yet verified on hardware: the DSI mode flags (sync event, LPM,
-non-continuous clock) and the exact DSV rail voltage.
 ---
- drivers/gpu/drm/panel/Kconfig             |  11 +
- drivers/gpu/drm/panel/Makefile            |   1 +
- drivers/gpu/drm/panel/panel-seewo-xp11h.c | 479 ++++++++++++++++++++++
- 3 files changed, 491 insertions(+)
- create mode 100755 drivers/gpu/drm/panel/panel-seewo-xp11h.c
-
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
 index 8100f3882..93a805410 100644
 --- a/drivers/gpu/drm/panel/Kconfig
@@ -61,10 +58,10 @@ index 12af0a1e1..a4c4d1700 100644
  obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_NL6) += panel-boe-tv101wum-nl6.o
 diff --git a/drivers/gpu/drm/panel/panel-seewo-xp11h.c b/drivers/gpu/drm/panel/panel-seewo-xp11h.c
 new file mode 100755
-index 000000000..794c58dda
+index 000000000..6e96084a5
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-seewo-xp11h.c
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,513 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Seewo XP11H 10.1" WUXGA (1200x1920) MIPI-DSI panel driver.
@@ -78,9 +75,12 @@ index 000000000..794c58dda
 + * below were recovered from the stock vendor LCM driver (fx_hx8279_*):
 + *
 + *   - lcm_get_params: 1200x1920, 137x217 mm, 4 lanes, RGB888,
-+ *     sync-event video mode, hsa=24 hbp=60 hfp=80, vsa=2 vbp=10 vfp=14;
-+ *     the 60 Hz pixel clock is 1364 * 1946 * 60 = 159261 kHz (the vendor
-+ *     sets PLL_CLOCK=460, which rounds to roughly 58 Hz on the same totals).
++ *     sync-event video mode, hsa=24 hbp=60 hfp=80, vsa=2 vbp=10 vfp=14.
++ *     The vendor sets PLL_CLOCK=460, i.e. 920 Mbps/lane on 4 lanes of
++ *     RGB888 = 153.333 MHz pixel clock, which gives 57.77 Hz on the
++ *     1364x1946 totals.  The earlier 159.261 MHz (60 Hz) ran the DSI PHY
++ *     4% above the stock/panel PLL and flickered even on the text console,
++ *     so use the stock PLL rate.
 + *   - lcm_init: power enables and reset pulse, then the DSI short-write
 + *     pairs with the delays listed in the table.
 + *
@@ -101,6 +101,7 @@ index 000000000..794c58dda
 +#include <linux/of.h>
 +#include <linux/regulator/consumer.h>
 +
++#include <drm/drm_connector.h>
 +#include <drm/drm_device.h>
 +#include <drm/drm_mipi_dsi.h>
 +#include <drm/drm_modes.h>
@@ -125,6 +126,7 @@ index 000000000..794c58dda
 +	struct regulator *vpos;
 +	struct regulator *vneg;
 +
++	enum drm_panel_orientation orientation;
 +	bool prepared;
 +};
 +
@@ -134,8 +136,20 @@ index 000000000..794c58dda
 +}
 +
 +static const struct drm_display_mode xp11h_panel_mode = {
-+	/* 1364 * 1946 * 60.00 Hz = 159260640 Hz */
-+	.clock = 159261,
++	/*
++	 * Vendor stock timing (PLL_CLOCK=460 -> 920 Mbps/lane on 4 lanes of
++	 * RGB888 = 153.333 MHz pixel clock):
++	 *   htotal 1364 (hfp 80, hsa 24, hbp 60), vtotal 1946 (vfp 14, vsa 2,
++	 *   vbp 10) -> 153.333 MHz / (1364 * 1946) = 57.77 Hz.
++	 *
++	 * Tried to reach 60 Hz and reverted: shrinking the blanking at
++	 * 153.333 MHz (vfp 4 or hfp 29) garbles a thin strip along one long
++	 * edge of the panel; keeping the porches and raising the pixel clock
++	 * (157.000 MHz -> 60.02 Hz or 159.261 MHz -> 60.00 Hz) makes the whole
++	 * screen flicker in patches.  This HX8279D only runs cleanly at the
++	 * vendor PLL/timing, so keep it exactly as the stock LCM driver does.
++	 */
++	.clock = 153333,
 +	.hdisplay = 1200,
 +	.hsync_start = 1200 + 80,
 +	.hsync_end = 1200 + 80 + 24,
@@ -425,12 +439,21 @@ index 000000000..794c58dda
 +	return 1;
 +}
 +
++static enum drm_panel_orientation
++xp11h_panel_get_orientation(struct drm_panel *panel)
++{
++	struct xp11h_panel *ctx = to_xp11h_panel(panel);
++
++	return ctx->orientation;
++}
++
 +static const struct drm_panel_funcs xp11h_panel_funcs = {
 +	.prepare = xp11h_panel_prepare,
 +	.enable = xp11h_panel_enable,
 +	.disable = xp11h_panel_disable,
 +	.unprepare = xp11h_panel_unprepare,
 +	.get_modes = xp11h_panel_get_modes,
++	.get_orientation = xp11h_panel_get_orientation,
 +};
 +
 +static struct regulator *xp11h_get_optional_regulator(struct device *dev,
@@ -495,6 +518,14 @@ index 000000000..794c58dda
 +		return dev_err_probe(dev, PTR_ERR(ctx->vneg),
 +				     "failed to get vneg supply\n");
 +
++	/*
++	 * The 1200x1920 glass is mounted in a landscape chassis; the "rotation"
++	 * DT property (degrees counter clockwise) is exported as the DRM panel
++	 * orientation so Phosh/phoc rotates the output to 1920x1200.
++	 */
++	ctx->orientation = DRM_MODE_PANEL_ORIENTATION_UNKNOWN;
++	of_drm_get_panel_orientation(dev->of_node, &ctx->orientation);
++
 +	drm_panel_init(&ctx->base, dev, &xp11h_panel_funcs,
 +		       DRM_MODE_CONNECTOR_DSI);
 +
@@ -544,6 +575,3 @@ index 000000000..794c58dda
 +MODULE_AUTHOR("Seewo XP11H port");
 +MODULE_DESCRIPTION("Seewo XP11H 1200x1920 HX8279D MIPI-DSI panel");
 +MODULE_LICENSE("GPL");
--- 
-2.43.0
-

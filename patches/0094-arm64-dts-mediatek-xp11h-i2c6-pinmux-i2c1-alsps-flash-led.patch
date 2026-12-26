@@ -1,0 +1,96 @@
+From: xp11h-port <xp11h-port@localhost>
+Date: Sat, 26 Dec 2026 23:30:00 +0800
+Subject: [PATCH] arm64: dts: mediatek: xp11h: i2c6 pinmux, i2c1 400 kHz + ALSPS, MT6370 flash LED
+
+- i2c6 (RT5509 smart PA): add pinmux for GPIO11/GPIO12 function 3
+  (SCL6/SDA6, bias-pull-up) and clock-frequency = 400 kHz.  Without the
+  pinmux the controller timed out instead of returning NACK.
+- i2c1: clock-frequency = 400 kHz and describe the ALSPS at 0x49
+  ("everlight,em3071x") seen in the stock DT.  Note: the chip currently
+  does not ACK on mainline i2c1 (see docs/xp11h-port.md), the node is
+  groundwork only.
+- MT6370 flash LED: add the "mediatek,mt6370-flashlight" cell with one
+  joint-mode LED (led-sources = <0 1>, function "flash", white).  This
+  creates /sys/class/leds/white:flash, which Phosh's torch-manager uses
+  for the quick-settings torch toggle.
+---
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -27,6 +27,7 @@
+ #include <dt-bindings/iio/adc/mediatek,mt6370_adc.h>
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/leds/common.h>
+ 
+ #include "mt6771.dtsi"
+ #include "mt6358.dtsi"
+@@ -253,6 +254,28 @@
+ 				      <&mt6370_adc MT6370_CHAN_IBAT>;
+ 		};
+ 
++		/*
++		 * MT6370 flash LED (rear camera torch).  Stock DT enables both
++		 * channels (flashlights_mt6370 channel@1 + channel@2), so use
++		 * joint mode; LED classdev name becomes "white:flash", which is
++		 * what Phosh's torch-manager looks for.
++		 */
++		flashlight {
++			compatible = "mediatek,mt6370-flashlight";
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			led@0 {
++				reg = <0>;
++				function = "flash";
++				color = <LED_COLOR_ID_WHITE>;
++				led-sources = <0 1>;
++				led-max-microamp = <500000>;
++				flash-max-microamp = <2000000>;
++				flash-max-timeout-us = <512000>;
++			};
++		};
++
+ 		regulators {
+ 			dsvbst {
+ 				regulator-name = "mt6370-dsv-vbst";
+@@ -568,10 +591,17 @@
+  */
+ &i2c1 {
+ 	status = "okay";
++	clock-frequency = <400000>;
+ 
+ 	imu@68 {
+ 		compatible = "invensense,mpu6500";
+ 		reg = <0x68>;
++	};
++
++	alsps@49 {
++		compatible = "everlight,em3071x";
++		reg = <0x49>;
++		status = "okay";
+ 	};
+ };
+ 
+@@ -590,8 +620,21 @@
+  * at 0x34 instead of timing out, i.e. the RT5509 itself does not answer yet
+  * (needs its RESET_N/enable and/or supply; see docs/xp11h-port.md).
+  */
++&pio {
++	i2c6_pins: i2c6-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO11__FUNC_SCL6>,
++				 <PINMUX_GPIO12__FUNC_SDA6>;
++			bias-pull-up;
++		};
++	};
++};
++
+ &i2c6 {
+ 	status = "okay";
++	clock-frequency = <400000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c6_pins>;
+ 
+ 	speaker_amp: speaker_amp@34 {
+ 		compatible = "mediatek,speaker_amp";
