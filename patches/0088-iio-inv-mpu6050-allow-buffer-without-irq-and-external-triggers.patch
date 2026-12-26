@@ -1,0 +1,67 @@
+Subject: [PATCH] iio: inv-mpu6050 - allow the buffer without an IRQ and external triggers
+
+The XP11H routes the MPU-6500 INT pin to nothing (the stock DT has no
+interrupt for the gsensor), so inv_mpu_core_probe() skipped the triggered
+buffer and trigger setup entirely and iio-sensor-proxy / Phosh could not
+use the accelerometer.
+
+Set up the triggered buffer even when irq <= 0 (only the driver's own
+IRQ trigger stays conditional), and let validate_trigger() accept an
+external trigger (e.g. the iio hrtimer trigger) when the driver has no
+trigger of its own.
+
+---
+diff --git a/drivers/iio/imu/inv_mpu6050/inv_mpu_core.c b/drivers/iio/imu/inv_mpu6050/inv_mpu_core.c
+index 6afc78810..114d63a8e 100644
+--- a/drivers/iio/imu/inv_mpu6050/inv_mpu_core.c
++++ b/drivers/iio/imu/inv_mpu6050/inv_mpu_core.c
+@@ -1408,7 +1408,11 @@ static int inv_mpu6050_validate_trigger(struct iio_dev *indio_dev,
+ {
+ 	struct inv_mpu6050_state *st = iio_priv(indio_dev);
+ 
+-	if (st->trig != trig)
++	/*
++	 * Without an own trigger (board does not route the INT pin) an external
++	 * trigger such as the iio hrtimer trigger may drive the buffer.
++	 */
++	if (st->trig && st->trig != trig)
+ 		return -EINVAL;
+ 
+ 	return 0;
+@@ -2057,20 +2061,23 @@ int inv_mpu_core_probe(struct regmap *regmap, int irq, const char *name,
+ 
+ 	indio_dev->info = &mpu_info;
+ 
+-	if (irq > 0) {
+-		/*
+-		 * The driver currently only supports buffered capture with its
+-		 * own trigger. So no IRQ, no trigger, no buffer
+-		 */
+-		result = devm_iio_triggered_buffer_setup(dev, indio_dev,
+-							 iio_pollfunc_store_time,
+-							 inv_mpu6050_read_fifo,
+-							 NULL);
+-		if (result) {
+-			dev_err(dev, "configure buffer fail %d\n", result);
+-			return result;
+-		}
++	/*
++	 * Set up the triggered buffer even when the board does not route the
++	 * chip's INT pin to a GPIO (XP11H: MPU-6500 on i2c1, no interrupt in
++	 * the stock DT).  Without an IRQ there is no own trigger - attach an
++	 * external one (e.g. the iio hrtimer trigger) through
++	 * /sys/bus/iio/devices/iio:deviceN/trigger/current_trigger instead.
++	 */
++	result = devm_iio_triggered_buffer_setup(dev, indio_dev,
++						 iio_pollfunc_store_time,
++						 inv_mpu6050_read_fifo,
++						 NULL);
++	if (result) {
++		dev_err(dev, "configure buffer fail %d\n", result);
++		return result;
++	}
+ 
++	if (irq > 0) {
+ 		result = inv_mpu6050_probe_trigger(indio_dev, irq_type);
+ 		if (result) {
+ 			dev_err(dev, "trigger probe fail %d\n", result);

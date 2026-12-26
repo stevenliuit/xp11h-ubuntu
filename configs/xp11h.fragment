@@ -27,3 +27,10 @@ CONFIG_QFMT_V2=y
 # mt6779-keypad with this DT made the board hang before USB/initramfs, so
 # keep it off until the keypad probe issue is understood.
 # CONFIG_KEYBOARD_MT6779 is not set
+
+# Gravity sensor: InvenSense MPU-6500 on i2c1 0x68 (XP11H) with a software
+# (hrtimer) trigger - the board does not route the IMU INT pin.
+CONFIG_INV_MPU6050_I2C=m
+CONFIG_IIO_CONFIGFS=y
+CONFIG_IIO_SW_TRIGGER=y
+CONFIG_IIO_HRTIMER_TRIGGER=y

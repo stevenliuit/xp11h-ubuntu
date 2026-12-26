@@ -1,0 +1,13 @@
+[Unit]
+Description=XP11H: hrtimer trigger for the MPU-6500 accelerometer (iio-sensor-proxy)
+After=multi-user.target
+ConditionPathExists=/sys/bus/iio/devices
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/xp11h-accel
+TimeoutStartSec=20
+
+[Install]
+WantedBy=multi-user.target

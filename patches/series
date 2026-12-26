@@ -80,3 +80,5 @@
 0085-arm64-dts-mediatek-xp11h-volume-key-mapping.patch
 0086-arm64-dts-mediatek-xp11h-add-the-MT6771-MT6358-sound-card.patch
 0087-arm64-dts-mediatek-xp11h-enable-i2c6-for-the-RT5509.patch
+0088-iio-inv-mpu6050-allow-buffer-without-irq-and-external-triggers.patch
+0089-arm64-dts-mediatek-xp11h-enable-i2c1-and-the-MPU-6500-IMU.patch

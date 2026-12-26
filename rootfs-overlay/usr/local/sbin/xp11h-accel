@@ -1,0 +1,42 @@
+#!/bin/sh
+# XP11H: feed the MPU-6500 accelerometer (i2c1 0x68, inv-mpu6050 driver)
+# with the iio hrtimer trigger so iio-sensor-proxy / Phosh get orientation.
+#
+# The stock DT does not route the MPU-6500 INT pin to a GPIO, so the
+# inv-mpu6050 driver has no trigger of its own.  The board is described in
+# the DT as invensense,mpu6500; this script creates an hrtimer trigger,
+# attaches it and enables the accel buffer.
+set -u
+
+for i in $(seq 1 40); do
+	[ -d /sys/bus/iio/devices ] && ls /sys/bus/iio/devices/iio:device* >/dev/null 2>&1 && break
+	sleep 0.25
+done
+
+DEV=
+for d in /sys/bus/iio/devices/iio:device*; do
+	[ -e "$d/name" ] || continue
+	[ "$(cat "$d/name" 2>/dev/null)" = "mpu6500" ] && DEV=$d && break
+done
+[ -n "$DEV" ] || { echo "xp11h-accel: mpu6500 not found"; exit 0; }
+
+# hrtimer trigger (created through iio configfs)
+mkdir -p /sys/kernel/config/iio/triggers/hrtimer/mpu-trig 2>/dev/null
+T=
+for t in /sys/bus/iio/devices/trigger*; do
+	[ -e "$t/name" ] || continue
+	[ "$(cat "$t/name" 2>/dev/null)" = "mpu-trig" ] && T=$t && break
+done
+if [ -n "$T" ]; then
+	echo 100 > "$T/sampling_frequency" 2>/dev/null
+	echo mpu-trig > "$DEV/trigger/current_trigger" 2>/dev/null
+fi
+
+for c in in_accel_x in_accel_y in_accel_z; do
+	echo 1 > "$DEV/scan_elements/${c}_en" 2>/dev/null
+done
+echo 16 > "$DEV/buffer/length" 2>/dev/null
+echo 1 > "$DEV/buffer/enable" 2>/dev/null
+
+echo "xp11h-accel: $DEV trigger=$(cat "$DEV/trigger/current_trigger" 2>/dev/null) buffer=$(cat "$DEV/buffer/enable" 2>/dev/null)"
+exit 0

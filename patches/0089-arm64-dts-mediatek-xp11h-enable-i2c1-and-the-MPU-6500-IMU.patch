@@ -1,0 +1,47 @@
+Subject: [PATCH] arm64/dts: mediatek: xp11h - enable I2C1 and describe the MPU-6500 IMU
+
+The stock live DT has the motion/light sensors on i2c1 (0x11011000):
+alsps@49, gsensor@68, gyro@69, msensor@30, all with MTK's private
+"mediatek,*" sensor-hub compatibles.  Probing the bus on the real
+tablet shows that only the chip at 0x68 answers: WHO_AM_I (0x75) reads
+0x70, i.e. an InvenSense MPU-6500 6-axis IMU (accelerometer + gyro).
+
+Enable the bus and describe the IMU with the mainline inv-mpu6050
+driver ("invensense,mpu6500").  The stock DT gives the gsensor no
+interrupt line and MTK's sensor hub polls it; the mainline driver gets
+its buffer/trigger from a software trigger (iio hrtimer, see patch 0088
+and the xp11h-accel service) instead of a hardware IRQ.
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -476,6 +476,31 @@ &pio {
+ 	};
+ };
+
+ /*
++ * I2C1 (0x11011000): the motion/light sensor bus of the stock DT
++ * (i2c@11011000: alsps@49, gsensor@68, gyro@69, msensor@30, all with
++ * MTK's private "mediatek,*" sensor-hub compatibles).  Probing showed the
++ * chip at 0x68 is an InvenSense MPU-6500 (WHO_AM_I 0x70): a 6-axis IMU
++ * covering both the accelerometer and the gyroscope.  0x69, 0x49 and
++ * 0x30 do not answer, so only the IMU is described here.
++ *
++ * The stock DT gives the gsensor no interrupt line and MTK's sensor hub
++ * polls it; the mainline inv-mpu6050 driver needs a trigger for its
++ * buffer, so it is fed by a software trigger (iio hrtimer) instead of a
++ * hardware IRQ.
++ */
++&i2c1 {
++	status = "okay";
++
++	imu@68 {
++		compatible = "invensense,mpu6500";
++		reg = <0x68>;
++	};
++};
++
++/*
+  * I2C6 (0x11005000): the Richtek RT5509 smart PA (the loudspeaker
+  * amplifier).  The stock live DT has it as an empty "speaker_amp@34" stub
+  * under this bus ("mediatek,speaker_amp"); the MT6771 reference design
