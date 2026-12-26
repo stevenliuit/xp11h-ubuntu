@@ -7,12 +7,42 @@
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |
 |---|---|---|---|---|
 | `boot` | `/dev/mmcblk0p29` | 32 MiB | base 内核（LOCALVERSION 为空）+ initramfs（RNDIS 网络 + 首启扩容） | `boot_xp11h_cpufreqmod.img` |
-| `userdata` | `/dev/mmcblk0p37` | 109 GiB | 完整 Ubuntu 26.10 + Phosh rootfs（3.7 GiB 已用） | `xp11h-rootfs-*.img.gz`（或 tar.gz，见下） |
+| `userdata` | `/dev/mmcblk0p37` | 109 GiB | 完整 Ubuntu 26.10 + Phosh rootfs（3.7 GiB 已用） | `xp11h-rootfs-20261226.img.gz.001 … .024`（64 MiB 分卷，合并解压后即原始 ext4 镜像） |
 
 **不要刷**：`preloader`、`lk`/`lk2`、`tee1`/`tee2`、`nvram`、`md1img`、`seccfg`、`proinfo`、`nvcfg`、`nvdata` 等。
 `nvdata`（p7）里的 `APCFG/APRDEB/{WIFI,WIFI_CUSTOM,BT_Addr}` 原机已有，rootfs 里
 `/mnt/vendor/nvdata/APCFG/APRDEB/` 也放了一份副本（Wi‑Fi 5G 的 NVRAM 与蓝牙地址
 从这里读取）。
+
+## 下载镜像与合并分卷（GitHub Release）
+
+Release 页：`https://github.com/stevenliuit/xp11h-ubuntu/releases/tag/v2026.12.26`
+
+发布资产：
+
+- `boot_xp11h_cpufreqmod.img` — 刷到 `boot`
+- `xp11h-rootfs-20261226.img.gz.001` … `xp11h-rootfs-20261226.img.gz.024` — rootfs 镜像分卷（每个 64 MiB）
+- `SHA256SUMS.txt` — 合并后的完整镜像、boot 镜像以及**每个分卷**的 sha256
+
+把 24 个分卷放到同一目录后合并（**必须按 001→024 顺序**）：
+
+```sh
+# Linux / WSL
+cat xp11h-rootfs-20261226.img.gz.0* > xp11h-rootfs-20261226.img.gz
+sha256sum -c SHA256SUMS.txt   # 或只核对合并后的镜像 sha256
+gunzip -k xp11h-rootfs-20261226.img.gz   # 得到 xp11h-rootfs-20261226.img
+```
+
+```bat
+:: Windows cmd
+copy /b xp11h-rootfs-20261226.img.gz.001+...（依次写到 .024） xp11h-rootfs-20261226.img.gz
+:: 再核对 SHA256SUMS.txt 中 xp11h-rootfs-20261226.img.gz 的 sha256，然后解压（7-Zip 或 gzip）
+```
+
+合并后的 `xp11h-rootfs-20261226.img.gz` 应为 **1,587,357,762 字节**，
+sha256 `11a95230aa48c9903c0497b59440fd5665cd84c1ac9a05da592bd3b1b935170b`；
+解压得到的 `xp11h-rootfs-20261226.img`（约 3940 MiB，ext4 label `xp11h-root`）就是可以
+直接 `dd` / SP Flash Tool 刷进 `userdata`（p37）的原始镜像（首次开机会自动扩到整个分区）。
 
 ## 刷写方法
 
@@ -57,10 +87,13 @@ sync && reboot
 
 ## 已知缺口（未适配）
 
-- 扬声器：XP11H 用 Richtek RT5509 smart PA（I2C6 0x34），mainline 缺 RT5509 驱动
-  与 MT6358 smart PA I2S 通路（数字侧/PCM/PipeWire/音量键已全部可用）。
+- 扬声器：XP11H 用 Richtek RT5509 smart PA（I2C6 0x34）。mainline 版 RT5509 驱动
+  和独立 I2S1→RT5509 声卡驱动已移植（`patches/0091`、`0092`，编译通过，**尚未上机验证**）；
+  芯片目前在 i2c6 上不应答（待查 RESET_N/供电与 I2S1 接线），所以还没出声。
+  数字侧/PCM/PipeWire/音量键/麦克风（MT6358 录音）已全部可用。
 - 3.5mm 耳机孔：原厂 `mediatek,pmic-accdet` 的 MT6358 accdet 驱动 mainline 没有。
 - 红外护眼：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ i2c1 0x49 的 `alsps`
   光感/距离传感器无 mainline 驱动（alsps 当前在总线上无应答）。
+- 前后摄像头：均未适配（mainline 6.12 没有 MT6771 的 camsys/ISP 驱动）。
 - BLE：控制器固件拒绝 LE 扫描（`0x12 Command Disallowed`），纯 BLE 遥控器搜不到；
   经典蓝牙与工厂 BD 地址正常。
