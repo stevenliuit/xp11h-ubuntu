@@ -468,6 +468,36 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
   rc-core 的 `IR_TX` 设备；用户态可用 `ir-ctl -s` 发 NEC 码）。
 - 已把 `irtx@1100d000` / `irtx_pwm` 的硬件事实记录在此，DT 节点尚未添加。
 
+**2026-12-26 后续进展（麦克风 / 摄像头 / i2c6 引脚 / RT5509 驱动）**
+- **麦克风（已实测可用）**：录音设备 `pcmC0D1c`，PipeWire 显示 source
+  “MT6358 microphone”，开机脚本已设 `Mic Type Mux=ACC`、`PGA L/R Mux=AIN0`、
+  `ADC L/R Mux=Left/Right Preamplifier`。`pw-record` 录 3 秒得到 553 KB wav，
+  波形有信号（max 669 / RMS 26，默认增益偏小）。
+- **前后摄像头（未适配）**：mainline 6.12 的 `drivers/media/platform/mediatek/`
+  只有 jpeg/mdp/vcodec/vpu，没有 MT6771 的 camsys/ISP；OPPO 4.19 vendor 内核里
+  的相机栈（camsys + imgsensor + ISP）移植量很大，且 XP11H 实际贴的 sensor
+  型号尚未确认。目前前后摄像头都不可用。
+- **i2c6 引脚（已定位，待重启验证）**：MT6771 的 **GPIO11/GPIO12 在 func3 下是
+  SCL6/SDA6**（OPPO `pinctrl-mtk-mt6771.h` 的 `PINMUX_GPIO11__FUNC_SCL6` /
+  `PINMUX_GPIO12__FUNC_SDA6` 与 MT8183 pinfunc 头一致）。板级 DTS 之前没给
+  i2c6 配 pinmux，控制器访问 0x34 一直超时；在设备上通过 pinctrl debugfs 把
+  GPIO11/12 切到 func3 后，i2c6 立即能完成传输并对 0x34 返回 NACK（ENXIO），
+  而其它候选脚（GPIO25/26、113/114、156/157 func3）仍然超时。对应 DTS pinmux
+  已写入 `work/mt6771-seewo-xp11h.dts`，生成新 `kexec-wifi-dtb` 并重启后
+  设备暂时失联（USB 网卡在、无 IP/SSH），等硬重启后确认 / 必要时用
+  `/root/kt/wifi/kexec-wifi-dtb.bak` 回滚。
+- **RT5509 扬声器驱动（已移植并编译通过，未上机验证）**：参考同 SoC 的 OPPO
+  开源内核 `sound/soc/codecs/rt5509.c` 写成了 mainline ASoC component 驱动
+  `sound/soc/codecs/rt5509.c` + `rt5509.h`（补丁 `0091`，配置
+  `CONFIG_SND_SOC_RT5509=m`）：保留 vendor 寄存器表/初始化表/上下电 DAPM
+  序列/DAI `rt5509-aif1`，去掉 rt-regmap 与 sysfs 校准。`LOCALVERSION=` 下
+  编译出 `snd-soc-rt5509.ko` 通过。由于芯片目前在 i2c6 上仍无 ACK，machine
+  card 的 I2S1 DAI link 与 DT 节点暂未启用。硬件侧已确认：stock DT 的
+  `extamp_pullhigh/low` 是 **GPIO177**（外置功放使能），实测把 GPIO177
+  拉高后 0x34 仍不应答，需继续查 RT5509 的 RESET_N/供电或 I2S1 引脚
+  （参考设计/k71v1 用 GPIO170/171/172 func1 = I2S1_BCK/LRCK/DO + GPIO174
+  func2 = I2S0_DI；XP11H 的 stock `aud_pins_smartpa_on` 只列了 GPIO174）。
+
 **完整镜像**
 - rootfs 目前 3.x GiB / 109 GiB（扩展分区），可直接 `dd` userdata 分区压缩成
   `img.gz` 或做 tar；boot 分区仍是 `boot_xp11h_cpufreqmod.img`（需要连同新的

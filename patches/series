@@ -83,3 +83,4 @@
 0088-iio-inv-mpu6050-allow-buffer-without-irq-and-external-triggers.patch
 0089-arm64-dts-mediatek-xp11h-enable-i2c1-and-the-MPU-6500-IMU.patch
 0090-arm64-dts-mediatek-xp11h-enable-the-SD-card-slot-MSDC1.patch
+0091-ASoC-rt5509-add-mainline-driver-for-the-Richtek-RT5509.patch

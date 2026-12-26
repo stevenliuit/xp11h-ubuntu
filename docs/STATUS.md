@@ -18,12 +18,13 @@
 | 蓝牙 | ⚠️ 部分 | 经典 BR/EDR 正常；工厂 BD 地址通过 HCI 0xFC1A 恢复；**BLE 扫描被控制器拒绝**（0x12 Command Disallowed） |
 | 音量键/电源键 | ✅ | 音量- = KPD（`xp11h_kpd`），音量+ = PMIC HOMEKEY（`KEY_VOLUMEUP`），电源 = PWRKEY |
 | 声卡/PipeWire | ✅ | `mt6771-mt6358` 声卡；PipeWire/WirePlumber 以 root 运行；音量键实测可调音量（0.30→0.36→0.42→0.48） |
-| 扬声器 | ❌ | 需 Richtek RT5509 smart PA 驱动（i2c6 0x34）+ MT6358 smart PA I2S 通路（AP 的 I2S1，GPIO138/139） |
+| 麦克风（录音） | ✅ | 录音设备 `pcmC0D1c`，PipeWire source “MT6358 microphone”；`pw-record` 3 秒实测有波形（默认增益偏小） |
+| 扬声器 | ❌ | 芯片 Richtek RT5509（i2c6 0x34）；mainline ASoC 驱动已移植（`patches/0091`，仅编译通过）但芯片目前在 i2c6 上不应答，卡在 RESET_N/供电与 I2S1 接线确认，尚未出声 |
 | 重力感应 | ✅ | InvenSense MPU-6500（i2c1 0x68，WHO_AM_I=0x70），补丁 0088/0089 + hrtimer 触发 + iio-sensor-proxy；`HasAccelerometer=true` |
 | SD 卡 | ✅ | MSDC1（mmc@11240000）已启用，4-bit UHS-I，卡检测 GPIO3 |
 | 3.5mm 耳机孔 | ❌ | 原厂 `mediatek,pmic-accdet`（MT6358 accdet）无 mainline 驱动 |
 | 红外（护眼） | ❌ | `irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ i2c1 0x49 `alsps`（总线上无应答）；无 mainline 驱动 |
-| 拍照/视频 | — | 未纳入范围（原厂相机节点保留在 DT 中未启用） |
+| 前后摄像头 | ❌ | 未适配：mainline 6.12 没有 MT6771 的 camsys/ISP 驱动（OPPO vendor 相机栈移植量很大，sensor 型号也未确认） |
 | Modem/通话 | — | 未纳入范围 |
 | FM | — | 无 mainline 驱动（主line 有 mt6358 相关但未接） |
 
