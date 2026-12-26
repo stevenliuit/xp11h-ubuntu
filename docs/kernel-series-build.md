@@ -1,4 +1,6 @@
-# Как собрать ядро «как на прошивке»: серия патчей, DTB из образа
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Обновлено: 18.11.2026. Это запись того, как 18.11 собиралось ядро для
 проверки `CONFIG_INPUT_UINPUT` и panfrost-патчей 0075/0076, и какие грабли при
@@ -49,8 +51,8 @@ ssh root@<ip> 'zcat /proc/config.gz' > /tmp/device.config
 sed -i 's/^# CONFIG_INPUT_UINPUT is not set/CONFIG_INPUT_UINPUT=y/' /tmp/device.config
 
 # на build-хосте
-rsync -a --exclude=.git ../linux-t1100-b78/ l@172.17.141.172:/home/l/t1100-ubuntu-build/src-b78/
-cd /home/l/t1100-ubuntu-build && mkdir -p out-b78 && cp /tmp/device.config out-b78/.config
+rsync -a --exclude=.git ../linux-t1100-b78/ l@172.17.141.172:/home/l/xp11h-ubuntu-build/src-b78/
+cd /home/l/xp11h-ubuntu-build && mkdir -p out-b78 && cp /tmp/device.config out-b78/.config
 make -C src-b78 O=$PWD/out-b78 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 # проверка: кроме UINPUT отличий от конфига прошивки быть не должно
 make -C src-b78 O=$PWD/out-b78 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j12 Image Image.gz
@@ -71,7 +73,7 @@ python3 scripts/bootimg_extract.py --image build/boot_wifi1_working.img --outdir
 python3 scripts/repack_boot.py --ref build/boot_wifi1_working.img \
     --kernel build/kernel-b78/Image.gz --dtb /tmp/old/dtb \
     --out build/boot_b78_uinput.img --size 33554432
-T1100_HOST=<ip> tools/host/flash-ssh.sh build/boot_b78_uinput.img /dev/mmcblk0p29 --reboot
+XP11H_HOST=<ip> tools/host/flash-ssh.sh build/boot_b78_uinput.img /dev/mmcblk0p29 --reboot
 ```
 
 Проверить перед прошивкой: `bootimg_extract.py` из нового образа даёт **тот же**

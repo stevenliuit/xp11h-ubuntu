@@ -1,6 +1,8 @@
-# Передача проекта (обновлено 12.11.2026, конец сессии)
+# XP11H 移植记录（原同 SoC 项目历史文档）
 
-Кратко: **mainline 6.12 грузится на T1100 до Ubuntu 26.04 LTS с KDE Plasma
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
+
+Кратко: **mainline 6.12 грузится на XP11H до Ubuntu 26.04 LTS с KDE Plasma
 6.6.4; панель 1600×2176@58.93 (сдвиг убран 0046+0052), тач HX83102E работает,
 8 ядер, panfrost/Mesa 26.0.3; Wi-Fi/BT — фаза 5.**
 
@@ -110,13 +112,13 @@
 | **Зарядка** | `mt6370-charger`: `online=1 status=Charging charge_type=Fast`, `vbus 4940 мВ`, `vbat 3645 мВ`, `ibus 400 мА` |
 | **Выключение** | `systemctl poweroff` → USB-гаджет исчезает через ~3 с, `/sys/fs/pstore` после включения **пуст** (DRAM обесточена) |
 | KMS: компоненты/режим | `mediatek-drm` bound (ovl×3, rdma×2, color/ccorr/aal/gamma, dsi), CRTC `active=1`, режим `1600x2176@60, 248356 кГц` |
-| DSI стартует | трасса `T1100DSI: started, start=0x1, mode=0x1, ps=0x312c0, txrx=0x3c` |
+| DSI стартует | трасса `XP11HDSI: started, start=0x1, mode=0x1, ps=0x312c0, txrx=0x3c` |
 | Мост IT6112 | id `0x6112`, настройка совпадает с вендором побайтно (RX 17 + TX 24 записи проверены через `i2cpeek`), RX видит video (`0x5e 0x21 bit3=1`) |
 | **Экран** | **чёрный** — единственная незакрытая проблема |
 
 ## Артефакты
 
-- Ядро: дерево на build-хосте `/home/l/t1100-ubuntu-build/src` (6.12.114 +
+- Ядро: дерево на build-хосте `/home/l/xp11h-ubuntu-build/src` (6.12.114 +
   коммиты), локально — только патчи `patches/0001…0039` (0035 отключён, лежит
   как `wip-0035-*.disabled`); сборка — `scripts/build-kernel-remote.sh`.
 - Образы: `build/boot_ubuntu14.img` (md5 `38fe9c1f…`, зарядка+выключение, экран
@@ -271,7 +273,7 @@ HCI UART H4 через тот же WMT; прошивки — в `/vendor/firmwar
 - **Build-хост**: `172.17.141.172`, `l` / `0` (sudo тот же пароль), 12 ядер,
   15 ГБ RAM, Ubuntu 26.04, кросс-тулчейн `aarch64-linux-gnu-gcc` установлен.
   Сборка ядра — только там: `scripts/build-kernel-remote.sh`
-  (rsync в `/home/l/t1100-ubuntu-build/{src,out}`, артефакты в `build/remote/`).
+  (rsync в `/home/l/xp11h-ubuntu-build/{src,out}`, артефакты в `build/remote/`).
   Локальная сборка (`scripts/build_kernel.sh`) осталась как резерв.
 
 - MCP `web-search` починен (Brave через `curl`, фильтр релевантности, fallback

@@ -1,4 +1,6 @@
-# Аппаратное декодирование видео на MT6771: состояние и план
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Обновлено: 21.11.2026. Состояние: **SCP и VDEC-драйвер работают,
 но mt8183-прошивка отвергает H.264; см. §6**.
@@ -161,9 +163,9 @@ H.264/HEVC/VP9, PMQoS и диспетчеризацию IRQ. В `common/val/src/
 user-space `libvcodecdrv.so`**, выделяя память через `/dev/ion`
 (`libion_mtk.so`).
 
-### 32-битный runtime на T1100 проверен
+### 32-битный runtime на XP11H проверен
 
-T1100: `CONFIG_COMPAT=y`, `CONFIG_COMPAT_BINFMT_ELF=y`; статический ARM32
+XP11H: `CONFIG_COMPAT=y`, `CONFIG_COMPAT_BINFMT_ELF=y`; статический ARM32
 бинарник работает. Собран bionic-chroot с Aurora: `/system/bin/linker`,
 `/system/lib`, `/vendor/lib`, VNDK v30; 32-битный `hello32bionic` и vendor
 OMX service запускаются, `strace` подтверждает загрузку ELF32

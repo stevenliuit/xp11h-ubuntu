@@ -1,4 +1,6 @@
-# Кросс-сборка: ядро, userspace-утилиты, sysroot
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Всё тяжёлое собирается **на build-хосте**, не на ноутбуке (см. `AGENTS.md`).
 
@@ -8,7 +10,7 @@
 | доступ | ключ `~/.ssh/id_ed25519` (алиас `ov-build`); пароль `l`/`0` (`sudo` тот же), 12 ядер, 30 ГБ RAM, Ubuntu 26.04 |
 | тулчейн | `gcc-aarch64-linux-gnu` (GCC 15), `binutils-aarch64-linux-gnu` |
 | прочее | `meson`, `ninja-build`, `ccache`, `rsync`, `bison`, `flex`, `libelf-dev`, `libssl-dev`, `debootstrap` |
-| каталоги | `/home/l/t1100-ubuntu-build/{src,out}` — ядро, `/home/l/t1100-tools` — userspace, `/home/l/t1100-sysroot` — arm64-sysroot |
+| каталоги | `/home/l/xp11h-ubuntu-build/{src,out}` — ядро, `/home/l/t1100-tools` — userspace, `/home/l/t1100-sysroot` — arm64-sysroot |
 
 ## 1. Ядро
 
@@ -121,8 +123,8 @@ endian = 'little'
 ## 4. Что где лежит на хосте
 
 ```
-/home/l/t1100-ubuntu-build/src   # rsync-копия ../linux-t1100
-/home/l/t1100-ubuntu-build/out   # O= , инкрементальная сборка ядра
+/home/l/xp11h-ubuntu-build/src   # rsync-копия ../linux-t1100
+/home/l/xp11h-ubuntu-build/out   # O= , инкрементальная сборка ядра
 /home/l/t1100-tools/             # libdrm и прочие исходники userspace
 /home/l/t1100-sysroot/           # arm64 sysroot (noble)
 ~/.ccache-t1100                  # кэш компиляции

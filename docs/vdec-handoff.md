@@ -1,7 +1,9 @@
-# Видео-декод: состояние и развилка (23.11.2026)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 ## Где мы
-Цель — аппаратный H.264 на Fplus T1100 (MT6771) под ALT Linux / mainline 6.12.114-wifi1.
+Цель — аппаратный H.264 на Seewo XP11H (MT6771) под ALT Linux / mainline 6.12.114-wifi1.
 
 Вендорский AP-side путь (`media.codec` → `libMtkOmxVdecEx.so` → `libvcodecdrv.so`
 → `/dev/Vcodec`) доведён до:
@@ -41,4 +43,4 @@ B. Идти mainline-путём: DT-узел VDEC для `mtk-vcodec-dec` (бе�
 ## Доступы
 Планшет: `root@172.17.141.159` (по ключу), пароли 12345; IP плавает.
 Build: `l@172.17.141.124` (pass 0), сборка модуля:
-`make -C /home/l/t1100-ubuntu-build/src-nonwifi O=/home/l/live-out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=/tmp/vcodec-b78 KBUILD_MODPOST_WARN=1 modules`
+`make -C /home/l/xp11h-ubuntu-build/src-nonwifi O=/home/l/live-out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M=/tmp/vcodec-b78 KBUILD_MODPOST_WARN=1 modules`

@@ -1,4 +1,6 @@
-# Track B: ALT Linux на вендорском ядре Aurora 4.14
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Дата: 2026-11-24
 Статус: отдельный трек, не начат; первый шаг — read-only инвентарь T800.
@@ -6,7 +8,7 @@
 ## Цель
 
 Запустить ALT Linux (glibc/systemd, Wayland) поверх **штатного вендорского ядра
-Aurora 4.14.186** (T800 / T1100, MT6771), не переписывая драйверы на mainline.
+Aurora 4.14.186** (T800 / XP11H, MT6771), не переписывая драйверы на mainline.
 Это альтернатива Track A (mainline 6.12 + Ubuntu/ALT), а не замена ему.
 
 ## Почему
@@ -15,7 +17,7 @@ Aurora 4.14.186** (T800 / T1100, MT6771), не переписывая драйв
   Aurora сама запускает Wayland на этом ядре.
 - Не нужен mainline bring-up SoC и (отдельно) не нужен SCP/VDEC mainline-путь.
 - VDEC остаётся вендорским AP-side (`/dev/Vcodec` + 32-bit bionic HAL).
-- T800/T1100, по предварительным данным, отличаются в основном panel/touch.
+- T800/XP11H, по предварительным данным, отличаются в основном panel/touch.
 
 ## Архитектура
 
@@ -45,7 +47,7 @@ Aurora 4.14.186** (T800 / T1100, MT6771), не переписывая драйв
 2. `/proc/device-tree` и `/sys/firmware/fdt`; panel/touch/regulators/Wi-Fi.
 3. `getprop`, `/vendor/lib/modules`, `/vendor/lib` HAL, boot/recovery layout,
    состояние AVB/verified boot.
-4. Сравнить с T1100 (mainline DTS и стоковым 4.14), оценить, что переносится.
+4. Сравнить с XP11H (mainline DTS и стоковым 4.14), оценить, что переносится.
 5. Ничего не прошивать; сначала полный бэкап boot/recovery/rootfs.
 
 ## Критерий успеха

@@ -1,4 +1,6 @@
-# Boot-образ с внутренним Wi-Fi (MT6631) поверх gauge v5 — build-only
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Статус: **собран и проверен офлайн, на планшет НЕ прошивался**. Это образ для
 одного диагностического прогона M81 (`docs/wifi-port-log.md` §82): ядро с
@@ -11,8 +13,8 @@ data-пакеты».
 
 | | |
 |---|---|
-| source | `/home/l/t1100-ubuntu-build/src-nonwifi` — **то же дерево, что дало p29** (его `Image` = `out-nonwifi/.../Image`, sha256 `8aeea8a5…` = `Image-gauge-v5`) |
-| out | `/home/l/t1100-ubuntu-build/out-wifi` (новый, `out-nonwifi` не изменялся) |
+| source | `/home/l/xp11h-ubuntu-build/src-nonwifi` — **то же дерево, что дало p29** (его `Image` = `out-nonwifi/.../Image`, sha256 `8aeea8a5…` = `Image-gauge-v5`) |
+| out | `/home/l/xp11h-ubuntu-build/out-wifi` (новый, `out-nonwifi` не изменялся) |
 | config | `out-nonwifi/.config` + `configs/t1100-wifi.fragment` + `configs/t1100-wifi-image.fragment` |
 | toolchain | `aarch64-linux-gnu-gcc` 15.2.0 (Ubuntu), тот же, что у p29 |
 | release | **`6.12.114-wifi1`** (см. §5, почему суффикс) |
@@ -25,7 +27,7 @@ data-пакеты».
 ```sh
 # 1) DTB: дописать узлы Wi-Fi в nonwifi-дерево (refs/wifi-dt-nodes-nonwifi.dts)
 cat refs/wifi-dt-nodes-nonwifi.dts \
- >> ~/t1100-ubuntu-build/src-nonwifi/arch/arm64/boot/dts/mediatek/mt6771-fplus-t1100.dts
+ >> ~/xp11h-ubuntu-build/src-nonwifi/arch/arm64/boot/dts/mediatek/mt6771-fplus-t1100.dts
 # исходный DTS сохранён как ...dts.pre-wifi.bak
 
 # 2) config

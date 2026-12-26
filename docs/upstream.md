@@ -1,4 +1,6 @@
-# Upstream и vendor: как разделён наш набор патчей
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 ## База
 
@@ -11,7 +13,7 @@ wlan_drv_gen3, Bluetooth, FM, GNSS) взяты из публичных MediaTek 
 
 | файл | что внутри | куда |
 |---|---|---|
-| `patches/series-upstream` | DTS Fplus T1100, панель IT6112, мост IT66121/HDMI, тач Himax, звук MT6358, датчики, cpufreq/thermal, USB-роль, топливомер, фикс L2CAP (0077) | можно предлагать в mainline / linux-mediatek |
+| `patches/series-upstream` | DTS Seewo XP11H, панель IT6112, мост IT66121/HDMI, тач Himax, звук MT6358, датчики, cpufreq/thermal, USB-роль, топливомер, фикс L2CAP (0077) | можно предлагать в mainline / linux-mediatek |
 | `patches/series-vendor` | загрузочные хаки (framebuffer LK, watchdog, ramoops, регуляторы), вендорский RTC power-down, DTS CONSYS/Wi-Fi, BTIF, диагностика panfrost | только этот репозиторий |
 
 `patches/series` остаётся полным набором для сборки рабочего ядра.

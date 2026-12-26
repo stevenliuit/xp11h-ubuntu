@@ -1,7 +1,9 @@
-# MT6765 / Rabbit R1: разбор дерева `haretic/android-kernel-mt6765-rabbitr1`
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Клон: `/tmp/opencode/rabbitr1`. Задача — оценить, что отсюда переносимо в наш
-mainline-порт MT6771/MT8788 (Fplus T1100, `docs/STATUS.md`, `patches/`).
+mainline-порт MT6771/MT8788 (Seewo XP11H, `docs/STATUS.md`, `patches/`).
 Ничего не коммитилось.
 
 ## 0. Главное: это НЕ downstream 4.19

@@ -1,4 +1,6 @@
-# Waydroid на Fplus T1100 (ALT Mobile + Phosh)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Состояние: **работает**. Android 13 (LineageOS 20, MAINLINE vendor) запущен
 в контейнере, UI открывается из Phosh. Устройство переведено на ALT Mobile
@@ -22,7 +24,7 @@ Sisyphus (см. `docs/alt-mobile.md`), оболочка — Phosh 0.58, GPU — 
 
 `CONFIG_ASHMEM` не нужен: в mainline он удалён с 5.18, современный Waydroid
 использует binder + dma-buf. `CONFIG_DMA_SHARED_BUFFER`, `CONFIG_SYNC_FILE`,
-`CONFIG_OVERLAY_FS`, namespaces и cgroups на T1100 уже есть.
+`CONFIG_OVERLAY_FS`, namespaces и cgroups на XP11H уже есть.
 
 Binderfs и PSI — **bool**, поэтому требуют нового `Image`; `UHID` и nftables
 можно ставить модулями. В репозитории опции добавлены в
@@ -65,7 +67,7 @@ python3 scripts/repack_boot.py \
   --dtb build/waydroid/boot_pa_x/dtb \
   --size 33554432 --out build/waydroid/boot_waydroid.img
 
-T1100_HOST=10.42.66.66 tools/host/flash-ssh.sh \
+XP11H_HOST=10.42.66.66 tools/host/flash-ssh.sh \
   build/waydroid/boot_waydroid.img /dev/mmcblk0p29 --reboot
 ```
 
@@ -146,7 +148,7 @@ ps aux | grep -E 'waydroid|binder'
 Android-окно в Phosh. GPU используется через host Panfrost/Mesa; аппаратный
 H.264-декод внутри Waydroid не гарантирован (vendor-путь на паузе).
 
-## Результат на T1100 (20.11.2026)
+## Результат на XP11H (20.11.2026)
 
 - Ядро `6.12.114-wifi1 #3` (сборка 22:08 MSK), p29
   `build/waydroid/boot_waydroid.img`, md5 `a8812124946e93c4414efafc345cbab9`.
@@ -172,7 +174,7 @@ H.264-декод внутри Waydroid не гарантирован (vendor-п�
 
 ## Ограничения
 
-- Тач T1100 в mainline не готов — для Android-окна нужен USB-ввод.
+- Тач XP11H в mainline не готов — для Android-окна нужен USB-ввод.
 - RAM 3.4 ГБ, Android-контейнеру может не хватить; следить за zram/swap.
 - Binderfs/PSI нельзя включить модулями — только новым ядром.
 - nftables обязателен для штатного `waydroid-net.sh`; iptables — только fallback.

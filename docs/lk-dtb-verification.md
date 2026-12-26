@@ -1,4 +1,6 @@
-# Проверка «LK принимает наш DTB» — воспроизводимый протокол
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Документ отвечает на вопрос из коммита `883eb74` («на этом устройстве LK
 по-прежнему не принимает наш DTB»): **на планшете этого проекта вывод не
@@ -56,7 +58,7 @@ tools/lk/verify-dtb.sh <dtb> <dtbo_a.img> <live.dts>
 ```sh
 # dtbo_a (то, что LK накладывает на наш DTB)
 dd if=/dev/block/platform/bootdevice/by-name/dtbo_a of=/sdcard/dtbo_a.img   # Android/Aurora
-# или в recovery: dd if=/dev/mmcblk0p31 of=/tmp/dtbo_a.img     (p31 = dtbo_a на T1100)
+# или в recovery: dd if=/dev/mmcblk0p31 of=/tmp/dtbo_a.img     (p31 = dtbo_a на XP11H)
 # живое дерево (из него валидатор берёт mblock-* резервации LK)
 dtc -I fs -O dts /proc/device-tree > live.dts                  # на загруженной системе
 ```

@@ -1,4 +1,6 @@
-# provenance — версии, хеши и воспроизводимость
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 > **Исторический документ (29.10.2026).** С 09.11 тяжёлые сборки идут на
 > build-хосте `172.17.141.172` через `scripts/build-kernel-remote.sh` (см.
@@ -50,7 +52,7 @@ build/t1100/arch/arm64/boot/dts/mediatek/mt6771-fplus-t1100.dtb
 Команда:
 
 ```sh
-cd t1100-ubuntu && scripts/build_kernel.sh
+cd xp11h-ubuntu && scripts/build_kernel.sh
 ```
 
 Что делает: `defconfig` → `merge_config.sh` с `configs/t1100.fragment` →

@@ -1,6 +1,8 @@
-# Снятие данных с планшета (без UART)
+# XP11H 移植记录（原同 SoC 项目历史文档）
 
-Дата: 28.10.2026. Устройство: Fplus T1100, Aurora 5.1.6.110, ядро 4.14.186.
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
+
+Дата: 28.10.2026. Устройство: Seewo XP11H, Aurora 5.1.6.110, ядро 4.14.186.
 UART-доступа нет — все данные снимаются **по SSH с самой платы** (скрипты на
 планшете), логи загрузки — через **`ramoops`/pstore** в RAM.
 
@@ -103,8 +105,8 @@ cmdline/DTS), затем **тёплый reboot** в Aurora и `cat /sys/fs/pstor
 Готовый драйвер: `scripts/recovery_telnet.py` (режим `--bg` для чтения
 нескольких МиБ: долгая foreground-команда рвёт выдачу telnetd).
 
-**Aurora (SSH):** `defaultuser@<ip>`; пароль задаётся `T1100_SSH_PASS`,
-код `devel-su` — `T1100_PASS`. IP по DHCP (`172.17.141.62` → `.129`).
+**Aurora (SSH):** `defaultuser@<ip>`; пароль задаётся `XP11H_SSH_PASS`,
+код `devel-su` — `XP11H_PASS`. IP по DHCP (`172.17.141.62` → `.129`).
 Загрузка образа без recovery: `ssh ... 'cat > /tmp/x' < img`, затем
 `devel-su` (`scripts/t1100_root.sh`) и `dd of=/dev/mmcblk0p29`.
 

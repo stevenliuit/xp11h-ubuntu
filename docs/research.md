@@ -1,4 +1,6 @@
-# Публичные источники и оценка
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 ## Ключевой факт
 
@@ -51,7 +53,7 @@ tablet-версия MT6771). Значит:
 - главная новая работа — **clock-драйвер MT6771** (`clk-mt6771-top/infra/peri/
   apmixed/mfg/mm`), **pinctrl-mt6771** и DTS/панель.
 
-### WIP-порт MT6771/FPlus T1100 в linux-mediatek (29.10.2026)
+### WIP-порт MT6771/FPlus XP11H в linux-mediatek (29.10.2026)
 
 В `github.com/linux-mediatek/linux` есть ветка **`adomerle/mt6771-next`**
 (Arseniy Velikanov, base 6.16.0) — существующий WIP-порт **нашего планшета**.
@@ -114,7 +116,7 @@ clock-драйвера: возможно, отдельный `clk-mt6771` на �
 |---|---|---|
 | **`planet-community/pennyos`** | Mainline Linux 6.4 + Debian на **том же MT6771** (Planet Cosmo, LK `k71v1_64_bsp`) | **Главный референс.** 4 правила LK к DTB (`refs/pennyos-lk/lk-dtb-requirements.md`), генератор `__symbols__`-прослойки из вендорского dtbo, офлайн-валидатор, «чёрный ящик» на ramoops + initramfs с само-перезагрузкой, формат boot.img (v1 + `Image.gz-dtb`) |
 | `affenull2345/linux` (ветка `mt6771`) | Ядро, на котором построен PennyOS | DTS/драйверы MT6771, проверенные на железе |
-| `linux-mediatek/linux`, ветка `adomerle/mt6771-next` (6.16) | WIP-порт **нашего** FPlus T1100 | `refs/mt6771-next/`: board DTS 868 строк, `mt6771.dtsi` (`#include mt8183.dtsi`), драйвер панели IT6112 (`refs/it6112/`) |
+| `linux-mediatek/linux`, ветка `adomerle/mt6771-next` (6.16) | WIP-порт **нашего** FPlus XP11H | `refs/mt6771-next/`: board DTS 868 строк, `mt6771.dtsi` (`#include mt8183.dtsi`), драйвер панели IT6112 (`refs/it6112/`) |
 | `postmarketOS` → `linux-postmarketos-mediatek-mt6768` | mainline-fork для MT6768 (близкое поколение) | приёмы bring-up, конфиги, DTS-структура |
 | `dandelion64-Archives/pmaports-mt6762` | WIP mainline для MT6762 (Helio P22) | как обходят отсутствие клок-драйвера |
 | `svoboda18/lk`, `ariafan/lk_mtk` | Исходники MTK LK | понять `mboot_android_load_bootimg`, `g_is_64bit_kernel`, `target_get_scratch_address` |

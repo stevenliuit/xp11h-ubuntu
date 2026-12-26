@@ -1,4 +1,6 @@
-# HDMI на T1100 (DPI0 → ITE IT66121)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Планшет выводит картинку на HDMI через мост **ITE IT66121**, подключённый к
 **DPI0** (12-битная шина DBPI), i2c3 (`i2c@1100f000`) по адресу `0x4c`,
@@ -48,5 +50,5 @@ mediatek-drm: bound 14015000.dpi (ops mtk_dpi_component_ops)
 - Откат: `build/wifi-image2/boot_wifi2.img` (`d9a1f402…`) через
   `tools/host/recovery.py` или `dd` в `p29`.
 - DTB собирать только с абсолютным `O=`:
-  `make -C src-nonwifi O=/home/l/t1100-ubuntu-build/out-wifi ARCH=arm64 \
+  `make -C src-nonwifi O=/home/l/xp11h-ubuntu-build/out-wifi ARCH=arm64 \
    CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION= mediatek/mt6771-fplus-t1100.dtb`

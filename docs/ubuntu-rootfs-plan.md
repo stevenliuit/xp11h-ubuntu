@@ -1,6 +1,8 @@
-# Ubuntu + KDE: план rootfs и первого запуска
+# XP11H 移植记录（原同 SoC 项目历史文档）
 
-Цель: загруженная Ubuntu 24.04 с KDE Plasma (Wayland) на T1100.
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
+
+Цель: загруженная Ubuntu 24.04 с KDE Plasma (Wayland) на XP11H.
 
 > **Статус (10.11.2026):** шаги 1–4 выполнены 31.10–03.11; rootfs живёт на
 > `p54`, загружается до systemd, SSH по RNDIS работает. Ниже — исходный план;

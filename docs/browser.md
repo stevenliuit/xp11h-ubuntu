@@ -1,4 +1,6 @@
-# Браузер на планшете: LibreWolf (и почему не Firefox из apt)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Обновлено: 17.11.2026. Плата: Ubuntu 26.04 LTS, ядро `6.12.114-wifi1`,
 KDE Plasma 6 на Wayland, root-сессия, 3.5 ГиБ RAM.
@@ -10,7 +12,7 @@ KDE Plasma 6 на Wayland, root-сессия, 3.5 ГиБ RAM.
 `Big Buck Bunny 4K 60fps` (VP9, программный декод) — кадры идут, звук/DRM не
 проверялись. Проверка — скриншотами с самой панели:
 
-![LibreWolf на T1100, YouTube](screens/librewolf-youtube.jpg)
+![LibreWolf на XP11H, YouTube](screens/librewolf-youtube.jpg)
 
 Ubuntu-пакеты `firefox` и `chromium-browser` на этой плате **не работают**:
 это заглушки, которые ставят snap, а snapd не может смонтировать свой образ

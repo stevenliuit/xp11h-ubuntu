@@ -1,4 +1,6 @@
-# VDEC: IRQ 400 и polling done-бита (23.11.2026)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Состояние вендорского AP-side пути (`/dev/Vcodec` + 32-битный HAL) после
 LARB1 MMU bypass.

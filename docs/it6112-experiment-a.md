@@ -1,4 +1,6 @@
-# Эксперимент A: отдать мост IT6112 загрузчику (07.11.2026)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Гипотеза (из `docs/handover.md`, п. 2d): вендор инициализирует мост **и панель**
 в LK, поэтому нужно проверить, не оживёт ли панель, если наш драйвер вообще не
@@ -62,7 +64,7 @@ it6112_bridge 3-0056: experiment A: bridge product id 0x6112 (read without touch
 it6112_bridge 3-0056: boot: tx 00-2c: 54 49 12 61 b0 00 00 00 00 00 00 00 00 08 58 04 a0 63 00 24 ff ff ff ff 00 00 ff ff ff ff ff 0b 24 03 30 00 01 00 01 00 00 00 40 00 00
 it6112_bridge 3-0056: boot: tx 44-47: 0d 24 22 12
 it6112_bridge 3-0056: boot: tx b0-b0: 27
-mtk-dsi 14014000.dsi: T1100DSI: started, start=0x1 con=0x0 mode=0x1 ps=0x312c0 txrx=0x3c
+mtk-dsi 14014000.dsi: XP11HDSI: started, start=0x1 con=0x0 mode=0x1 ps=0x312c0 txrx=0x3c
 it6112_bridge 3-0056: MCLK=188MHz
 it6112_bridge 3-0056: stream-on: rx 21 = 0x08 (bit3 = video format auto-detected)
 it6112_bridge 3-0056: experiment A: re-sending exit sleep/display on
@@ -96,7 +98,7 @@ it6112_bridge 3-0056: experiment A: re-sending exit sleep/display on
 
 ```sh
 # ядро с патчем 0036 (build/boot_ubuntu19.img)
-OUT=/home/l/projects/t1100-ubuntu/build/k1 scripts/build_kernel.sh
+OUT=/home/l/projects/xp11h-ubuntu/build/k1 scripts/build_kernel.sh
 gzip -9 -c build/k1/arch/arm64/boot/Image > /tmp/Image.gz
 python3 scripts/repack_boot.py --ref build/boot_ubuntu17.img \
     --kernel /tmp/Image.gz --ramdisk <ramdisk> \

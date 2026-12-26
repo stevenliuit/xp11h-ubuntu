@@ -1,11 +1,13 @@
-# GPS MT6771 (Fplus T1100) — передача в новую сессию
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Дата: 22.11.2026 (ред. 2, после полного pty-захвата потока `mnld`).
 Читать вместе с `docs/STATUS.md` и `docs/gps-port-log.md`.
 
 ## Цель
 
-Внутренний GPS планшета T1100 (MT6771/MT8788, MT6631) на ALT/Ubuntu:
+Внутренний GPS планшета XP11H (MT6771/MT8788, MT6631) на ALT/Ubuntu:
 NMEA/фиксы в Satellite. Wi-Fi `192.168.2.77` не ломать. Внешний
 Android-бридж (`t1100-nmea-adb`) не использовать.
 
@@ -22,7 +24,7 @@ generic DSP-образ (28 фрагментов), и GNSS-ядро не стар
 
 ## Решение (22.11, вечер)
 
-1. На втором T1100 с рабочим Android 11 (эталон, root adb
+1. На втором XP11H с рабочим Android 11 (эталон, root adb
    `192.168.2.100:41147`) сняты свойства: `persist.vendor.connsys.chipid
    = 0x6771`, `vendor.gps.gps.version = 0x6771`, `ro.board.platform =
    mt6771`. Наш шим отдавал `0x0788`.
@@ -214,7 +216,7 @@ DSP/чип (mnld её только парсит), поэтому ждать `$` 
   работает по ключу). USB `10.42.66.66` — интерфейс `enx*` есть, но
   IPv4 не поднят (NM-профиль `t1100`).
 - Build host: `l@172.17.141.124`, pass `0`; kernel
-  `/home/l/t1100-ubuntu-build/src-nonwifi` + `out-wifi`; wmt source
+  `/home/l/xp11h-ubuntu-build/src-nonwifi` + `out-wifi`; wmt source
   `/home/l/t1100-wifi-build-own48/work/common`.
 - Планшет: `/root/gpscap-real2.mnld.bin` (полный поток),
   `/root/gpscap-real2.chip.bin` (ответы), `/root/gps-frames-ok.bin`

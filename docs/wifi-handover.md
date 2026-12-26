@@ -1,4 +1,6 @@
-# Wi-Fi (внутренний CONSYS/MT6631) — состояние и хендовер
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 > **Обновление 17.11: внутренний Wi-Fi РАБОТАЕТ.** `wlan0` создаётся при
 > загрузке, `Ready bit asserted`, `FW Ver 4.4`, MAC `08:26:ae:b1:42:99`,
@@ -208,7 +210,7 @@ nicpmSetDriverOwn: CMD52 own readback 0x00 (i=0) … (i=384)   ← послед�
 
 1. **Какие `.ko` работали.** `wmt_drv 73256ebb…`, `wlan_drv_gen3 505273da…`,
    `mtk_btif_drv 92d4740c…` — это сборка из этого же репозитория:
-   `KERNEL_OUT=/home/l/t1100-ubuntu-build/out-wifi LOCALVERSION= JOBS=12 scripts/build-wifi-remote.sh`
+   `KERNEL_OUT=/home/l/xp11h-ubuntu-build/out-wifi LOCALVERSION= JOBS=12 scripts/build-wifi-remote.sh`
    при применённых `patches/wifi/0001…0047` (включая `0039`, `0045`, `0043` с
    дефолтом «выключено»). Отдельного `work/` не было, всё в `patches/wifi`.
    Разница sha объясняется набором применённых патчей на момент сборки.

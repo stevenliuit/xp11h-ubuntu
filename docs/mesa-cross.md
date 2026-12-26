@@ -1,4 +1,6 @@
-# Mesa/panfrost под aarch64: кросс-сборка, раскладка, результаты (10.11.2026)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Фаза 3, userspace-часть. Ядро — `6.12.114-geed4580b9b` (`build/boot_ubuntu28.img`),
 panfrost поднят (см. `docs/panfrost-plan.md`). Здесь — как собрана Mesa и что

@@ -1,4 +1,6 @@
-# DRM/KMS-порт MT6771: инвентаризация mainline-компонентов
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Дата: 29.10.2026. Основано на сверке `refs/stock-mt6771.dts` /
 `refs/device/fdt-live.dts.gz` с mainline `arch/arm64/boot/dts/mediatek/mt8183.dtsi`

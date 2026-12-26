@@ -1,4 +1,6 @@
-# VLD-шим v13 подвесил плату; v14 без чтения VLD (23.11.2026)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 ## Что случилось
 
@@ -96,5 +98,5 @@ int bVDecWaitVldFetchOk(void *ctx, void *file)
   (sha `c6628c96…`), ION-шим `/vendor/lib/libionshim_vc4.so`,
   лог-шим `/vendor/lib/liblogshim.so`.
 - Build-хост: `l@172.17.141.124`, `/home/l/omx-avc`,
-  `/home/l/vcodec-work`, `~/t1100-ubuntu-build/src`, `out-debug`.
+  `/home/l/vcodec-work`, `~/xp11h-ubuntu-build/src`, `out-debug`.
 - Git: последний коммит `8b55af6` (LARB1 bypass), запушен.

@@ -1,4 +1,6 @@
-# Bring-up log — фаза 1 (SoC bring-up)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Фактический журнал действий агента `bringup`. Только проверенные команды и их
 вывод; никаких предположений. Секреты/пароли не пишутся.
@@ -129,7 +131,7 @@ $ scripts/build_kernel.sh --help    # печатает usage
 Запуск:
 
 ```console
-$ cd /home/l/projects/t1100-ubuntu
+$ cd /home/l/projects/xp11h-ubuntu
 $ scripts/build_kernel.sh
 ```
 
@@ -137,14 +139,14 @@ $ scripts/build_kernel.sh
 
 ```
 == t1100 kernel build ==
-repo         : /home/l/projects/t1100-ubuntu
+repo         : /home/l/projects/xp11h-ubuntu
 kernel src   : /home/l/projects/linux-t1100
-output       : /home/l/projects/t1100-ubuntu/build/t1100
+output       : /home/l/projects/xp11h-ubuntu/build/t1100
 arch         : arm64
 cross        : aarch64-linux-gnu-
 jobs         : 4
 config target: defconfig
-log          : /home/l/projects/t1100-ubuntu/build/logs/build-20261028-234517.log
+log          : /home/l/projects/xp11h-ubuntu/build/logs/build-20261028-234517.log
 kernelversion: 6.12.114
 compiler     : aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
 dtc          : Version: DTC 1.7.2
@@ -179,7 +181,7 @@ warnings      : 0
 ```
 
 ```console
-$ make -s -C /home/l/projects/linux-t1100 O=/home/l/projects/t1100-ubuntu/build/t1100 \
+$ make -s -C /home/l/projects/linux-t1100 O=/home/l/projects/xp11h-ubuntu/build/t1100 \
        ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease
 6.12.114
 ```
@@ -348,7 +350,7 @@ $ git add -A && git commit -m "TREE: baseline linux 6.12.114 (kernel.org tarball
 |---|---|
 | `728cd6e` | TREE: baseline linux 6.12.114 (без изменений) |
 | `654b5aa` | arm64: dts: mediatek: add minimal MT6771 SoC description |
-| `e8d525f` | arm64: dts: add Fplus T1100 (MT6771) board |
+| `e8d525f` | arm64: dts: add Seewo XP11H (MT6771) board |
 
 ### 4.2. Сверка stock DTS с mainline `mt8183.dtsi`
 
@@ -423,7 +425,7 @@ dramc-rk1        0x13ffff000 0x1000   no-map
 
 ### 4.4. `arch/arm64/boot/dts/mediatek/mt6771-fplus-t1100.dts` (75 строк)
 
-- `model = "Fplus T1100"`, `compatible = "fplus,t1100", "mediatek,mt6771"`;
+- `model = "Seewo XP11H"`, `compatible = "fplus,t1100", "mediatek,mt6771"`;
 - `&chosen { bootargs = … }` — те же аргументы, что в dtsi (переопределение через
   метку, дублирования узла нет);
 - `odm/lcm` (`compatible = "elink,lcm"`, `status = "disabled"`):
@@ -546,10 +548,10 @@ $ make … W=1 mediatek/mt6771-fplus-t1100.dtb \
 
 ```console
 $ cd linux-t1100
-$ git format-patch -2 --output-directory ../t1100-ubuntu/patches \
+$ git format-patch -2 --output-directory ../xp11h-ubuntu/patches \
       --numbered --no-signature --subject-prefix="PATCH t1100"
 patches/0001-arm64-dts-mediatek-add-minimal-MT6771-SoC-descriptio.patch  (9166 B)
-patches/0002-arm64-dts-add-Fplus-T1100-MT6771-board.patch              (4332 B)
+patches/0002-arm64-dts-add-Fplus-XP11H-MT6771-board.patch              (4332 B)
 ```
 
 Применяемость проверена обратным наложением на текущее дерево
@@ -1042,7 +1044,7 @@ arm64 такие адреса мапить через `ioremap` запрещае
   `early_initcall` (самый ранний initcall: до SMP и до любых драйверов),
   `postcore_initcall_sync`, `arch_initcall`, `late_initcall_sync`. Каждый
   снимок переписывает кольцо заново и начинается строкой
-  `T1100LOG mrcm: stage=…`, так что уже сам факт этой строки в
+  `XP11HLOG mrcm: stage=…`, так что уже сам факт этой строки в
   `/proc/last_kmsg` доказывает, что чёрный ящик отработал;
 * стоп TOPRGU в `head.S` и в драйвере сохранён.
 
@@ -1091,11 +1093,11 @@ merged size 87147.
 ### 8.4. Что должно быть видно в `/proc/last_kmsg`
 
 1. в начале зоны — строка последнего отработавшего снимка, например
-   `T1100LOG mrcm: stage=late_initcall_sync done=early_initcall,
+   `XP11HLOG mrcm: stage=late_initcall_sync done=early_initcall,
    postcore_initcall_sync,arch_initcall,late_initcall_sync, zone=0x5441... map=wb
    uptime_ms=…`; `done` перечисляет **все** пройденные этапы (каждый снимок
    переписывает кольцо заново, поэтому список этапов переносится в самой
-   строке). Нет даже `T1100LOG` — значит не отработал и `early_initcall`;
+   строке). Нет даже `XP11HLOG` — значит не отработал и `early_initcall`;
 2. далее весь printk-ring с `[0.000000] Linux version 6.12.114-gf9f8035fa…`,
    затем `mrcm: zone 0x…+0x40000, wdt stopped: …`;
 3. чем короче `done`, тем раньше умерло ядро: `early_initcall` = смерть до
@@ -1108,7 +1110,7 @@ merged size 87147.
 5. при `initcall_debug` (он в DT bootargs) последняя строка перед смертью —
    имя initcall'а, который не вернулся.
 
-Если зона снова окажется нетронутой (нет даже `T1100LOG`), то это уже не
+Если зона снова окажется нетронутой (нет даже `XP11HLOG`), то это уже не
 драйвер: значит ядро не дожило до `early_initcall`, и смотреть надо
 `setup_arch`/`memremap`-путь и сам образ.
 

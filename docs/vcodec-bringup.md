@@ -1,4 +1,6 @@
-# VDEC на MT6771: драйвер поднялся, `/dev/video0` есть
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Дата: 20.11.2026. Статус: **драйвер `mtk-vcodec-dec` пробуется, VDEC-устройство
 зарегистрировано**, формат H.264 stateless виден. Реальный декод кадра ещё не
@@ -178,7 +180,7 @@ MT6771 (другая ревизия/ABI), либо stateless-контролы (S
 - H.264/HEVC/VP9 считает 32-битная `libvcodecdrv.so` (Android bionic),
   она использует `/dev/ion` через `libion_mtk.so`; `libMtkOmxVdecEx.so` —
   OMX-обёртка.
-- 32-битный bionic на T1100 уже проверен: `CONFIG_COMPAT` работает,
+- 32-битный bionic на XP11H уже проверен: `CONFIG_COMPAT` работает,
   chroot с Aurora `/system/bin/linker` + `/system/lib` + `/vendor/lib`
   запускает 32-битные бинарники; нужны `/proc` и `/dev`.
 - Блокеры: нет `/dev/Vcodec`, нет `/dev/ion`, нет `/dev/dma_heap`

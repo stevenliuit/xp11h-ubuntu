@@ -1,4 +1,6 @@
-# Первая загрузка mainline: протокол (без UART)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 UART-подключения нет. Логи — **только через pstore** (ramoops в RAM), читаются
 после возврата на Aurora. Поэтому каждая тестовая загрузка — это «выстрелил и
@@ -9,7 +11,7 @@ UART-подключения нет. Логи — **только через pstor
 1. Наше ядро: `Image.gz` (gzip от `arch/arm64/boot/Image`).
 2. Наш DTB: `mt6771-fplus-t1100.dtb` (обязательно с узлом `ramoops`, см. ниже).
 3. initramfs: `scripts/make_initramfs.sh` (busybox + маркеры
-   `T1100-INITRAMFS-START/OK`).
+   `XP11H-INITRAMFS-START/OK`).
 4. Образ: `scripts/make_test_boot.sh --dtb <board.dtb>` — собирает всё одной
    командой (`scripts/repack_boot.py` внутри; заголовок/адреса — от стокового
    `boot_a`, DTB заворачивается в MTK-контейнер), печатает sha256 и проверяет
@@ -85,13 +87,13 @@ DTB `mt6771-fplus-t1100.dtb` = **4941 B** (не «~48 КБ») — с патче�
 
 ```sh
 ssh defaultuser@<ip> 'cat > /tmp/test.img' < build/boot_a_loadfix.img
-T1100_HOST=<ip> T1100_SSH_PASS=... T1100_PASS=... \
+XP11H_HOST=<ip> XP11H_SSH_PASS=... XP11H_PASS=... \
   scripts/t1100_root.sh 'sha256sum /tmp/test.img; \
   dd if=/tmp/test.img of=/dev/mmcblk0p29 bs=1M conv=fsync; sync; \
   sha256sum /dev/mmcblk0p29'
 ```
 
-`devel-su` берёт пароль из `T1100_PASS`, SSH — из `T1100_SSH_PASS`
+`devel-su` берёт пароль из `XP11H_PASS`, SSH — из `XP11H_SSH_PASS`
 (скрипт отключает `SSH_ASKPASS`: keyring отдаёт пароль по имени хоста и
 ломается при смене IP).
 

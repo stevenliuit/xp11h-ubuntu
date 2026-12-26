@@ -1,6 +1,8 @@
-# panfrost на MT6771: клин «картинка замерла» при отключении USB
+# XP11H 移植记录（原同 SoC 项目历史文档）
 
-Дата: 15.11.2026. Автор: `gpu-mesa`. Железо: Fplus T1100 (MT6771, Mali-G72 MP3),
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
+
+Дата: 15.11.2026. Автор: `gpu-mesa`. Железо: Seewo XP11H (MT6771, Mali-G72 MP3),
 ядро 6.12.114, p29 = `build/it6112-resume/boot_resume_full.img`
 (sha256 `75af7b5f…`). На устройстве в этой сессии ничего не запускалось и не
 прошивалось; всё ниже — разбор кода + факты, снятые lead'ом.
@@ -86,7 +88,7 @@ threaded-обработчиком. Пока не известно, кто дер
 
 ## 5. Сборка (build-only, на планшет не прошивалось)
 
-Дерево `/home/l/t1100-ubuntu-build/src-nonwifi` (то же, что дало p29),
+Дерево `/home/l/xp11h-ubuntu-build/src-nonwifi` (то же, что дало p29),
 out — `out-nonwifi`, инкрементально (`CC drivers/gpu/drm/panfrost/panfrost_job.o`
 + link), 0 warnings.
 

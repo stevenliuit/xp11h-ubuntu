@@ -1,4 +1,6 @@
-# Фаза 5, путь A: build-only спайк вендорского стека (журнал)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Статус: **майлстоун 2 (собираемые модули) выполнен** — `wmt_drv.ko` и
 `wlan_drv_gen3.ko` линкуются под 6.12.114 (см. §14). Майлстоун 1 (каталог
@@ -59,8 +61,8 @@ Android-дерева (`vendor/mediatek/kernel_modules/connectivity/{common,wlan}
 
 | | |
 |---|---|
-| ядро | `6.12.114` (out-дерево `/home/l/t1100-ubuntu-build/out`, `kernel.release = 6.12.114-g95e3b41b86-dirty`) |
-| src | `/home/l/t1100-ubuntu-build/src` |
+| ядро | `6.12.114` (out-дерево `/home/l/xp11h-ubuntu-build/out`, `kernel.release = 6.12.114-g95e3b41b86-dirty`) |
+| src | `/home/l/xp11h-ubuntu-build/src` |
 | режим | **out-of-tree модуль**, `make -k -C <out> M=<spike/work/{common,wlan}> modules` |
 | тулчейн | `aarch64-linux-gnu-gcc` (GCC 15), `ARCH=arm64` |
 
@@ -122,7 +124,7 @@ F4 — не правка, а build-knob: `-DCONFIG_NL80211_TESTMODE=1` (см. §
 
 ### 2.4 Чего в спайке ещё нет (нужно для линковки)
 
-- в `/home/l/t1100-ubuntu-build/out` **нет `Module.symvers`** (ядро собиралось как
+- в `/home/l/xp11h-ubuntu-build/out` **нет `Module.symvers`** (ядро собиралось как
   `Image`+`dtbs`, модули не собирались) → даже при 0 ошибок modpost не слинкует
   `.ko`. Для следующего шага: `make modules` в этом out (или `KBUILD_MODPOST_WARN=1`);
 - модули выключенных подсистем (см. §6) пока **не выключены** — спайк собирает
@@ -486,7 +488,7 @@ scripts/build-wifi-remote.sh --clean        # снести out/ и work/ на х
 
 `../linux-t1100` не участвует: модули собираются out-of-tree против
 out-дерева `/home/l/t1100-wifi-build/out`, которое собирается из снапшота
-`/home/l/t1100-ubuntu-build/src` (тот же, что у `scripts/build-kernel-remote.sh`).
+`/home/l/xp11h-ubuntu-build/src` (тот же, что у `scripts/build-kernel-remote.sh`).
 
 ## 16. Конфиг ядра: почему понадобился отдельный фрагмент
 
@@ -501,7 +503,7 @@ out-дерева `/home/l/t1100-wifi-build/out`, которое собирает
 | `CONFIG_IPW2200=m` | **хак**: `CONFIG_WEXT_PRIV`/`WEXT_SPY` — скрытые `bool` без prompt'а в `net/wireless/Kconfig`, включить их можно только `select`'ом из драйвера. Драйверу нужен `WEXT_PRIV` (`struct iw_handler_def.num_private/private/private_args` живут под `#ifdef CONFIG_WEXT_PRIV`, а `gl_wext.c` регистрирует ровно их). `ipw2200.ko` не загружается, он в сборке только ради `select`. Альтернатива — патчить `net/wireless/Kconfig`, отказались |
 
 Отдельное out-дерево (`/home/l/t1100-wifi-build/out`) — чтобы не менять
-`.config` общего `/home/l/t1100-ubuntu-build/out`: `build-kernel-remote.sh`
+`.config` общего `/home/l/xp11h-ubuntu-build/out`: `build-kernel-remote.sh`
 перегенерирует его через `defconfig + fragment`, и наши опции оттуда исчезли бы
 вместе с ABI-совпадением для модулей.
 
@@ -715,7 +717,7 @@ HEAD, кроме наличия Wi-Fi-узлов и модулей в конфи
 - Ядро образа собрано **с тем же конфигом, что и вендорские модули**:
   `defconfig + configs/t1100.fragment + configs/t1100-wifi.fragment`. Parity
   доказывается побайтово: `cfg80211.ko`/`mac80211.ko`, собранные в
-  `/home/l/t1100-ubuntu-build/out`, совпали по sha256 с версиями из
+  `/home/l/xp11h-ubuntu-build/out`, совпали по sha256 с версиями из
   `/home/l/t1100-wifi-build/out`. Это принципиально: `CONFIG_WEXT_PRIV`
   (его включает `ipw2200`) меняет раскладку `struct iw_handler_def`, а
   `WEXT_CORE/WEXT_SPY` — built-in, поэтому `cfg80211.ko` из «чужого» out-дерева
@@ -839,8 +841,8 @@ Wi-Fi.
 
 | | |
 |---|---|
-| src (чужое дерево, без `.git`) | `/home/l/t1100-ubuntu-build/src` |
-| out-дерево второго разработчика | `/home/l/t1100-ubuntu-build/out-normal` (`kernel.release` = `6.12.114-g400cb6f-touch-rot`, `Image` 39 873 024 Б) |
+| src (чужое дерево, без `.git`) | `/home/l/xp11h-ubuntu-build/src` |
+| out-дерево второго разработчика | `/home/l/xp11h-ubuntu-build/out-normal` (`kernel.release` = `6.12.114-g400cb6f-touch-rot`, `Image` 39 873 024 Б) |
 | vermagic ядра (из `Image`) | `6.12.114-g400cb6f-touch-rot SMP preempt mod_unload aarch64` |
 | наша рабочая копия out-дерева | `/home/l/t1100-wifi-build/out-norm` (rsync-копия, чужое дерево **не** модифицировали) |
 
@@ -902,7 +904,7 @@ gl_cfg80211.h:60:9: error: unknown type name ‘NL80211_DRIVER_TEST_MODE_PARAMS�
 
 ### 22.3 Артефакты
 
-База: чужое дерево `/home/l/t1100-ubuntu-build/src` + `out-normal`,
+База: чужое дерево `/home/l/xp11h-ubuntu-build/src` + `out-normal`,
 `LOCALVERSION=-g400cb6f-touch-rot`, копия out-дерева
 `/home/l/t1100-wifi-build/out-norm` (+1 опция `NL80211_TESTMODE=y`),
 `DRIVER_BUILD_DATE=20261111` (сборка воспроизводима: повторный прогон даёт те же
@@ -950,7 +952,7 @@ sha256).
 
 ```sh
 # 1. копия чужого out-дерева (чужое не трогаем) + один прогон ядерных модулей
-rsync -a /home/l/t1100-ubuntu-build/out-normal/ /home/l/t1100-wifi-build/out-norm/
+rsync -a /home/l/xp11h-ubuntu-build/out-normal/ /home/l/t1100-wifi-build/out-norm/
 KERNEL_OUT=/home/l/t1100-wifi-build/out-norm LOCALVERSION=-g400cb6f-touch-rot \
     scripts/build-wifi-remote.sh --kernel-mods     # +Module.symvers, cfg80211/mac80211/rfkill/libarc4
 
@@ -1021,7 +1023,7 @@ tools/host/wifi-deploy.sh --load wmt   # modprobe wmt_drv + dmesg (M3)
 Цель M4 — пара «ядро + модули», в которой DTB уже описывает CONSYS и HIF
 MT6631 **включёнными**, чтобы `wmt_drv` при загрузке начинал power-on. Всё
 сделано на build-хосте; устройство не трогали, `boot_a` не писали,
-`../linux-t1100` и `t1100-ubuntu-build/src` не менялись.
+`../linux-t1100` и `xp11h-ubuntu-build/src` не менялись.
 
 ### 23.1 Из чего собрано дерево
 
@@ -1029,7 +1031,7 @@ MT6631 **включёнными**, чтобы `wmt_drv` при загрузке 
 
 - `../linux-t1100`, HEAD `675178729` («arm64: dts: t1100: finish the touch
   wiring», 51 коммит = патчи 0001–0048), rsync **без `.git`** в **новый**
-  каталог `/home/l/t1100-merge-src` (старый `t1100-ubuntu-build/src`
+  каталог `/home/l/t1100-merge-src` (старый `xp11h-ubuntu-build/src`
   не использовался и не изменялся);
 - поверх — `patch -p1` для 0046 и 0049–0052, плюс новый 0056 (включение
   узлов; номера 0054/0055 к моменту коммита занял upstream под iio, поэтому
@@ -1780,7 +1782,7 @@ nicpmSetDriverOwn: DRIVER OWN, status=1 count=25
 nicInitializeAdapter: Chip ID[6771] Version[E1]
 kalFirmwareOpen: WIFI_RAM_CODE_6759 success -> FW download end
 Waiting for Ready bit timeout, Device to Host MailBox 0x38   <- единственный блокер
-glResetTrigger: T1100: whole-chip reset suppressed (t1100_no_reset=1)
+glResetTrigger: XP11H: whole-chip reset suppressed (t1100_no_reset=1)
 wlanProbe failed; initcall initWlan returned 0
 ```
 
@@ -3077,7 +3079,7 @@ out-тree теперь собирается сразу с Wi-Fi-фрагмент
 
 ```sh
 EXTRA_FRAGMENTS=configs/t1100-wifi.fragment scripts/build-kernel-remote.sh --modules
-KERNEL_OUT=/home/l/t1100-ubuntu-build/out LOCALVERSION=-g<sha> scripts/build-wifi-remote.sh
+KERNEL_OUT=/home/l/xp11h-ubuntu-build/out LOCALVERSION=-g<sha> scripts/build-wifi-remote.sh
 ```
 
 Релиз `6.12.114-g92c5e7cc89`, vermagic у `wmt_drv.ko`, `wlan_drv_gen3.ko`,
@@ -4811,7 +4813,7 @@ vendor-вариант старта: `wlanConfigWifiFunc(prAdapter, FALSE, 0)`, �
 
 - Текущий p29 — `build/gauge/Image-gauge-v5`, sha256
   `8aeea8a5df50…c9630a`; на build-хосте он **байт в байт совпадает** с
-  `/home/l/t1100-ubuntu-build/out-nonwifi/arch/arm64/boot/Image`. Это ядро
+  `/home/l/xp11h-ubuntu-build/out-nonwifi/arch/arm64/boot/Image`. Это ядро
   `6.12.114` (без localversion), собрано **без** Wi-Fi-фрагмента:
   `CONFIG_CFG80211=y`, `CONFIG_MAC80211=y` (USB-донгл), но `CONFIG_WIRELESS_EXT`
   нет.
@@ -4955,7 +4957,7 @@ STP-транспорт» **не подтверждается**: даже есл�
 Параметры (по умолчанию — вендорский путь, поведение не меняется):
 `t1100_hif=0` (MCIF) / `1` (STP), `t1100_stp_timeout_ms=1000`.
 
-Сборка 16.11 (build-хост, `KERNEL_OUT=/home/l/t1100-ubuntu-build/out-wifi`,
+Сборка 16.11 (build-хост, `KERNEL_OUT=/home/l/xp11h-ubuntu-build/out-wifi`,
 `LOCALVERSION=` → release `6.12.114-wifi1`), 0 errors:
 
 ```
@@ -5516,7 +5518,7 @@ nicpmSetDriverOwn: DRIVER OWN, status=1 count=16
 
 Сборка: приватное дерево `/home/l/t1100-wifi-build-own48` (его линия без наших
 0015/0019, 0046/0047 нет, 0044/0045/0048 есть), `KERNEL_OUT=
-/home/l/t1100-ubuntu-build/out-wifi` (release `6.12.114-wifi1`, WEXT/TESTMODE=y,
+/home/l/xp11h-ubuntu-build/out-wifi` (release `6.12.114-wifi1`, WEXT/TESTMODE=y,
 cfg80211/mac80211 =y), `LOCALVERSION=-wifi1`. На плате — `wmt_drv` `d34c24da…`
 и `mtk_btif_drv` `92d4740c…` из «рабочей эпохи», менялся только `wlan_drv_gen3`.
 
@@ -5605,7 +5607,7 @@ own приходит только в узком окне после старта
 ### Сборка и прогон
 
 `/home/l/t1100-wifi-build-own48` (его линия без наших 0015/0019, без 0046/0047),
-`KERNEL_OUT=/home/l/t1100-ubuntu-build/out-wifi` (`6.12.114-wifi1`),
+`KERNEL_OUT=/home/l/xp11h-ubuntu-build/out-wifi` (`6.12.114-wifi1`),
 `LOCALVERSION=-wifi1`:
 
 - `wmt_drv.ko` `7602ac53…` (1 173 816 Б) — с `t1100_consys_dbg`

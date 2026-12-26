@@ -1,4 +1,6 @@
-# IT6112: восстановление моста после остановки DSI-потока (s2idle / DPMS)
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Дата: 15–16.11.2026. Патч: `patches/0074-drm-panel-it6112-recover-the-bridge-after-the-dsi-st.patch`.
 

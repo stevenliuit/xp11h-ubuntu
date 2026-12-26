@@ -1,4 +1,6 @@
-# SCP на MT6771: загрузка mainline-прошивки MT8183
+# XP11H 移植记录（原同 SoC 项目历史文档）
+
+> 注：本文件是原 T1100（同 SoC）移植项目的**历史工作日志**，型号已统一改为 XP11H；正文保留俄语原文以便对照。最新中文状态见 `docs/xp11h-port.md`、`docs/STATUS.md`、`FLASHING.md`。
 
 Дата: 20.11.2026. Статус: **GO** — SCP-ядро загружается, remoteproc в
 состоянии `running`, IRQ приходит. Это ещё не аппаратный декод, но главный
@@ -119,7 +121,7 @@ python3 scripts/dtb-add-scp.py --dtb p29x/dtb --out scp.dtb
 # 3. Перепаковать и прошить p29 (бэкап обязателен)
 python3 scripts/repack_boot.py --ref p29.img --kernel p29x/kernel \
     --ramdisk p29x/ramdisk --dtb scp.dtb --size 33554432 --out boot_scp.img
-T1100_HOST=192.168.2.146 tools/host/flash-ssh.sh boot_scp.img /dev/mmcblk0p29 --reboot
+XP11H_HOST=192.168.2.146 tools/host/flash-ssh.sh boot_scp.img /dev/mmcblk0p29 --reboot
 ```
 
 ## Дальше
