@@ -379,6 +379,28 @@ XP11H 之前**完全没有声卡**（`/dev/snd` 里只有 timer），所以音�
   都是 On），缺的就是最后这两步。
 
 
+### 8.5 CPU 多核：8 核全部上线
+
+之前内核以 `maxcpus=1` 启动（当时 PSCI 拉起副核会在 initramfs 之前挂死），所以
+系统里只看得见一个核。实测这**不是 PSCI 的问题**：XP11H 的 DTS 里现在已经给全部 8 个
+核配好了 OPP 表（cluster0_opp_xp11h / cluster1_opp_xp11h）和 vproc/vsram 供电
+（每个 CPU 的 proc-supply / sram-supply），补齐之后 PSCI 在约 20 ms 内就把
+CPU1..CPU7 全部拉起来：
+
+```
+smp: Brought up 1 node, 8 CPUs
+SMP: Total of 8 processors activated.
+```
+
+- kexec 到 wifi 内核时用 `maxcpus=8`，mediatek-cpufreq 也改成开机自动加载
+  （`/etc/modules-load.d/xp11h-cpufreq.conf`），8 个核全部由 schedutil 在
+  793 MHz–1989 MHz 之间调频。
+- **交接规则（实测得出）**：执行 kexec 的那个内核不能带着"副核在线"的状态。PSCI 对
+  已经在运行的 CPU 再发 CPU_ON 永远不会完成，新内核会干等 35 秒然后只带一个核起来
+  （`smp: Brought up 1 node, 1 CPU`）。所以 boot 分区里的 base 内核保持 `maxcpus=1`
+  （它只是跳板），并且 service 在切换前会把副核下线，两种情况下交接都是干净的。
+
+
 ## 9. 尚未上机验证 / 下一步
 
 **没有刷机，也没有对设备做任何写入。** 以下都只是静态/离线验证结果，需要在获得机主明确同意后实测：
