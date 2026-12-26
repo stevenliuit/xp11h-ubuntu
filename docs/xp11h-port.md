@@ -426,6 +426,54 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
   现在缺的只是"I2S1 → RT5509 → 喇叭"这一段。
 
 
+### 8.7 重力感应：MPU-6500 已可用；系统语言/中文/密码/红外现状
+
+**重力感应（已打通）**
+- 原厂 DT 把传感器挂在 i2c1 (0x11011000)：`alsps@49`、`gsensor@68`、`gyro@69`、
+  `msensor@30`（全是 MTK 私有的 `mediatek,*` sensor-hub 兼容串）。实测只有 0x68
+  应答，`WHO_AM_I (0x75) = 0x70` → **InvenSense MPU-6500**（6 轴 IMU，加速度计 +
+  陀螺仪）。
+- DTS 里打开 `&i2c1` 并加 `imu@68 { compatible = "invensense,mpu6500"; reg = <0x68>; }`
+  （补丁 0089）；内核配置加 `CONFIG_INV_MPU6050_I2C=m`、`CONFIG_IIO_CONFIGFS=y`、
+  `CONFIG_IIO_SW_TRIGGER=y`、`CONFIG_IIO_HRTIMER_TRIGGER=y`。
+- 原厂 DT 没给 gsensor 中断线（MTK 传感器 hub 是轮询），而 mainline `inv-mpu6050`
+  驱动要求有 IRQ 才建 buffer/trigger。补丁 0088：无 IRQ 时也建 triggered buffer，
+  并允许外部触发器（configfs 的 hrtimer trigger）。
+- 实测：`iio:device2 = mpu6500`，原始值 `in_accel_x/y/z_raw` 可读；
+  `xp11h-accel.service` 开机创建并挂上 `mpu-trig` hrtimer 触发器、使能 buffer；
+  `iio-sensor-proxy` 报告 `HasAccelerometer=true`，
+  `monitor-sensor` 输出 `Has accelerometer (orientation: normal, tilt: vertical)`。
+  Phosh 的自动旋转依赖这个 D-Bus 属性（方向矩阵默认 identity，实际摆放方向可能
+  需要在 DTS 加 `mount-matrix` 校正）。
+- 注意：内核需要按新配置重建（wifi-Image 已重建并安装），旧的 `wifi-Image` 备份在
+  `/root/kt/wifi/wifi-Image.bak`。构建时 `make LOCALVERSION=` 用于去掉 git 脏树
+  带来的 "+" 后缀，保证 vendor 模块 vermagic 匹配。
+
+**系统设置（已做，rootfs 内）**
+- 默认 locale：`zh_CN.UTF-8`（`/etc/default/locale`），已生成 `zh_CN.UTF-8` /
+  `en_US.UTF-8`。
+- root 密码：`password`（`chpasswd`；SSH 脚本已同步为新密码）。
+- 中文：`fonts-noto-cjk`、`fonts-noto-cjk-extra`、`language-pack-zh-hans`、
+  `language-pack-gnome-zh-hans`、`ibus-libpinyin`、`ibus-table-wubi`。
+- 输入法：ibus 输入源 `[('xkb','us'), ('ibus','libpinyin')]`（写进 root 的 dconf），
+  `/etc/environment` 加 `GTK_IM_MODULE=ibus`/`QT_IM_MODULE=ibus`/`XMODIFIERS=@im=ibus`，
+  `/root/.config/autostart/ibus.desktop` 自动启动 `ibus-daemon -drxR`。
+
+**红外（已勘察，未适配驱动）**
+- 硬件：`irtx@1100d000`（`compatible = "mediatek,irtx"`，MT6771 的 IRTX 发射器），
+  另有 `irtx_pwm`（pwm_ch=0，`pinctrl` 用 GPIO90 = `0x5a00/0x5a01` 驱动 IR LED）。
+- mainline 6.12 没有 `mediatek,irtx` 的驱动（`drivers/media/rc` 里只有 MT7622/
+  MT7623 的红外**接收**驱动 `mtk-cir.c`）。要支持发射需要移植 MTK 的 IRTX 驱动
+  （vendor 树里的 `drivers/misc/mediatek/irtx/`，按寄存器写载波/时序，注册成
+  rc-core 的 `IR_TX` 设备；用户态可用 `ir-ctl -s` 发 NEC 码）。
+- 已把 `irtx@1100d000` / `irtx_pwm` 的硬件事实记录在此，DT 节点尚未添加。
+
+**完整镜像**
+- rootfs 目前 3.x GiB / 109 GiB（扩展分区），可直接 `dd` userdata 分区压缩成
+  `img.gz` 或做 tar；boot 分区仍是 `boot_xp11h_cpufreqmod.img`（需要连同新的
+  `wifi-Image`/`kexec-wifi-dtb`/模块一起打进 rootfs 才算完整可刷写镜像）。
+
+
 ## 9. 尚未上机验证 / 下一步
 
 **没有刷机，也没有对设备做任何写入。** 以下都只是静态/离线验证结果，需要在获得机主明确同意后实测：
