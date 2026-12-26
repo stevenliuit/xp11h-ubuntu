@@ -32,7 +32,26 @@ done
 
 echo "xp11h-kexec-wifi: loading the wifi kernel into memory"
 
-CMDLINE="root=/dev/mmcblk0p37 rootwait rw maxcpus=1 panic=10 loglevel=7 regulator_ignore_unused"
+# The old kernel may have brought up the secondary CPUs (maxcpus=8).  PSCI
+# CPU_ON on a CPU that is still running never completes - the new kernel
+# would wait 35 s and then continue with a single core.  So take the
+# secondary CPUs offline first and wait until they are really down.
+if [ -d /sys/devices/system/cpu ]; then
+	for c in /sys/devices/system/cpu/cpu[1-9]*; do
+		[ -e "$c/online" ] || continue
+		echo 0 > "$c/online" 2>/dev/null
+	done
+	for i in $(seq 1 30); do
+		online=$(cat /sys/devices/system/cpu/online 2>/dev/null)
+		case "$online" in
+		0|0-0) break ;;
+		esac
+		sleep 0.2
+	done
+	echo "xp11h-kexec-wifi: secondary CPUs offline (online=$online)"
+fi
+
+CMDLINE="root=/dev/mmcblk0p37 rootwait rw maxcpus=8 panic=10 loglevel=7 regulator_ignore_unused"
 CMDLINE="$CMDLINE pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000"
 CMDLINE="$CMDLINE ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000"
 
