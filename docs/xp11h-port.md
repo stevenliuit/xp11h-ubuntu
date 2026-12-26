@@ -651,3 +651,27 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
 - 新 boot：`boot_xp11h_wifi8_docker4.img`（32 MiB，sha256 `88cbaf2c…5b5989`）；旧 boot 备份：`/root/boot-p29-backup.img`（原来的 base/cpufreqmod boot）、
   `/root/boot-p29-wifi8-v2-backup.img`（`bb039044…a3e91f3`）、`/root/boot-p29-docker1-backup.img`（`2a16977a…9fd56`）、
   `/root/boot-p29-docker2-backup.img`（`accef7c7…39ebaf`）。镜像与分卷哈希见 `FLASHING.md` / `SHA256SUMS.txt`。
+
+### 8.9 2026-12-27 凌晨：光感/距离 EM3071x 修好（i2c-gpio + IIO 驱动）
+
+**结论：EM3071x 在 XP11H 上已可用（ALS + PS），iio-sensor-proxy 实测 `HasAmbientLight=true`、`HasProximity=true`。**
+
+- 之前的误判：把 stock DT `alsps@49 reg=0x49` 当成 7-bit 地址去主 i2c1 扫不到 ACK。实际上 **EM3071x 的 7-bit 地址是 0x24**（0x49 是 8-bit 写地址/读地址 0x49），ID 寄存器 `0x00 = 0x31`。但改用 0x24 在 mainline `i2c-mt65xx` 控制器上也 NACK，而同一总线上 MPU-6500(0x68) 正常；说明不是供电（MT6358 全部 LDO 用 regon 模块强制打开、冷启动断电重启都试过，均无效），而是 mainline i2c-mt65xx 控制器对这颗芯片的时序/格式不兼容（stock 4.4 用的是 MTK 自家控制器驱动，expdb 里可见 stock 读 ID 成功：`em3071x_init_client READ id`）。
+- 解决：**把传感器总线改成 GPIO 位操作的 i2c-gpio**（`patches/0094`）：
+  - `&i2c1 { status = "disabled"; }`（mt65xx i2c1 不再使用）
+  - `&pio i2c1_gpio_pins`: `PINMUX_GPIO81__FUNC_GPIO81`(SDA1)、`PINMUX_GPIO84__FUNC_GPIO84`(SCL1)，bias-pull-up；
+  - `i2c-gpio-1 { compatible="i2c-gpio"; sda-gpios=<&pio 81 (GPIO_ACTIVE_HIGH|GPIO_OPEN_DRAIN)>; scl-gpios=<&pio 84 ...>; i2c-gpio,delay-us=<5>; }`，其下挂 `imu@68`（MPU-6500）与 `alsps@24`（`everlight,em3071x`）。
+  - 实测：i2c-gpio 总线（枚举为 i2c-12）上 0x24 与 0x68 都 ACK（`i2cscan 12`: `0x24 ACK`、`0x68 ACK`）；MPU-6500 仍为 `iio:device3: mpu6500`，iio-sensor-proxy 报告 `HasAccelerometer=true, AccelerometerOrientation=right-up`；GPIO 位操作 100 kHz 对传感器足够。
+- **EM3071x IIO 驱动**（`patches/0095`，`drivers/iio/light/em3071x.c`，`CONFIG_EM3071X=m`）：
+  - 寄存器（Rockchip GPL `ls_em3071x.c`/`ps_em3071x.c` 同款）：`ID=0x00`、`CFG=0x01`（写 `0xB6` 同时开 ALS 2T/200ms + PS 200mA/30ms）、`STA=0x02`、`PS_L/H=0x03/0x04`、`ALS_THDL1=0x05`、`ALS_THDL2=0x06`、`ALS_THDH1=0x07`、`PS_DATA=0x08`、`ALS_DT1=0x09`、`ALS_DT2=0x0a`、`SW_RESET=0x0e`、`PS_OFFSET=0x0f`。
+  - probe 校验 ID=0x31，初始化阈值并 `CFG=0xB6`；IIO 通道 `IIO_LIGHT`（raw=12-bit ALS 计数，scale=0.7 lux/count，LIGHT 读数 `in_illuminance_raw=4`、`in_illuminance_scale=0.700000`）、`IIO_PROXIMITY`（raw=PS_DATA，scale=1；当前环境 raw≈69）。
+  - 内核模块：`updates/em3071x/em3071x.ko`（外置编译，vermagic 6.12.114-xp11h-wifi1；源码在 `patches/0095` 与 `rootfs-overlay/lib/modules/.../updates/em3071x/`）。DT 节点 modalias 自动加载。
+  - iio-sensor-proxy：新增 udev 规则 `/etc/udev/rules.d/90-xp11h-em3071x.rules`（`SUBSYSTEM=="iio", ATTR{name}=="em3071x", ENV{PROXIMITY_NEAR_LEVEL}="100"`），重启服务后 D-Bus 属性：`HasAmbientLight=true`、`LightLevelUnit="lux"`、`HasProximity=true`、`ProximityNear=false`。`LightLevel` 在很暗环境（raw=4）显示 0，遮光/强光下应随之变化（
+  需用户实际遮挡/照光验证自动亮度联动；Phosh/GNOME 的自动亮度开关可打开测试）。
+- 新 boot 镜像：`boot_xp11h_wifi8_docker4_em3071x.img`（32 MiB，sha256 `81bac3f3fc3b02f5e0ec481524e1c166c2331c63f070c8edb7fccfbc539fbcbc`），已写入 boot p29；内核仍 `Image-docker4`（#21），只换了 DTB。旧 boot 备份：`/root/boot-p29-boot4-backup.img`（88cbaf…，Release 用的 boot）、`/root/boot-p29-i2cgpio-test-backup.img`（0e9ac4…，实验 DTB）。
+- 注意：**正在上传的 Release rootfs（sha 55882348…）是在本次改动之前生成的**，不含 `updates/em3071x/em3071x.ko` 与 udev 规则；Release 的 boot `88cbaf…` + rootfs `55882348…` 仍是配套可用的上一版（无 EM3071x）。新 boot `81bac3…` 需要配合含 em3071x.ko 的 rootfs（当前设备已是）。下一版 rootfs 会包含 EM3071x、并在后续把 accdet 等一起纳入。
+
+**下一步（未完成）**
+- 耳机 3.5mm：MT6358 accdet。已验证 ACCDET 寄存器可经 `/sys/kernel/debug/regmap/1000d000.pwrap/registers` 读写（0x2522 CON13=0x700e 由 codec probe 写入；0x2524 STATE=0x70ff；0x2520 IRQ_STS），OPPO 参考驱动在 `drivers/misc/mediatek/accdet/mt6358/`（accdet.c 78 KB，含 PWM/debounce/校准/状态机），mainline 有结构相似的 `sound/soc/codecs/mt6359-accdet.c`（但 MT6359 ACCDET 基址 0x2688，MT6358 在 0x2508）。需要移植/精简一套 MT6358 accdet 驱动（可先做轮询版），并在 UCM 加 Headphone 设备、在声卡驱动注册 jack kcontrol 完成自动换路。
+- 前后摄像头：MT6771 camsys/ISP/CCU 栈在 mainline 完全缺失（OPPO 4.19 参考），sensor 为 GC13023，需整栈移植，工作量最大。
+- IR 护眼发射（irtx_pwm + irtx_ldo）仍未做。

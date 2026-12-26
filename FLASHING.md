@@ -3,6 +3,14 @@
 设备：Seewo XP11H（MT6771/MT8788，10.1" 1200×1920，eMMC 120 GiB）。
 镜像日期：2026-12-26（晚版：单次启动 8 核 + admin/uim 拼音/Chrome/旋转/息屏/时区 NTP/Docker/手电筒/充电 2 A）。
 
+> **2026-12-27 更新**：仓库已加入 EM3071x 光感/距离驱动（`patches/0095`）与传感器 `i2c-gpio` 总线（`patches/0094`），
+> 对应新 boot `boot_xp11h_wifi8_docker4_em3071x.img`（sha256 `81bac3f3fc3b02f5e0ec481524e1c166c2331c63f070c8edb7fccfbc539fbcbc`）
+> + rootfs 里的 `updates/em3071x/em3071x.ko` + `90-xp11h-em3071x.rules`（当前设备已是该状态）。
+> 本页 Release 资产（boot `88cbaf2c…` + rootfs `55882348…`）是配套的上一版（无 EM3071x，其余功能相同）；
+> 含 EM3071x 的新 rootfs 会在耳机/后续修复完成后重新打包上传。若只升级光感：刷 `81bac3…` boot 并把
+> `em3071x.ko` 放到 `/lib/modules/6.12.114-xp11h-wifi1/updates/em3071x/`、加 udev 规则后 `depmod -a` 重启。
+> 手电筒已由用户确认可用。
+
 ## 需要刷写的分区（只有两个）
 
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |

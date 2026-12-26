@@ -13,7 +13,7 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 
 | 项目 | 状态 |
 |---|---|
-| 内核 | 6.12.114（mainline + `patches/0001..0094`，`LOCALVERSION=-xp11h-wifi1`） |
+| 内核 | 6.12.114（mainline + `patches/0001..0095`，`LOCALVERSION=-xp11h-wifi1`） |
 | 启动 | **单次启动直接 8 核**：boot p29 放 wifi 内核 + 内核直编 DTB（无 mblock）+ initramfs，不再 kexec 两遍启动 |
 | 显示 | 1200×1920 竖屏（Himax HX8279D），原厂 153.333 MHz 时序 = **57.77 Hz**（60 Hz/90 Hz 会花屏/闪烁，面板不支持） |
 | 触摸 | Goodix GT9110（方向已校准） |
@@ -30,8 +30,9 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 | 息屏 | 空闲 2 分钟自动 DPMS Off，先调暗，不锁屏 |
 | Docker | `docker.io` 29.7.2，overlayfs + systemd cgroup v2；bridge 网络与 `--memory/--cpus` 实测可用（VXLAN/IPVLAN 因 vendor Wi‑Fi 模块 ABI 未开启） |
 | 系统/键盘 | 默认账户 `admin` / `password`（自动登录，root 可 `sudo -i`，密码 `password`）；Stevia 键盘 + uim 拼音（China (py)）；Chrome 包装脚本无认证弹窗/无 `--no-sandbox` 警告；终端 Monospace 10（btop 25 行） |
-| 红外（护眼） | 未适配：EM3071x ALS/PS 在 mainline i2c1 0x49 无 ACK；IR TX 也无驱动 |
-| 耳机孔 | 未适配：MT6358 accdet 无 mainline 驱动 |
+| 光感/距离（EM3071x） | ✅ Everlight EM3071x ALS/PS：芯片地址 0x24；mainline i2c1 控制器不认，改用 GPIO81/84 的 i2c-gpio 位操作总线后 IMU+ALS 都正常；新增 IIO 驱动（`patches/0095`、`updates/em3071x/em3071x.ko`），iio-sensor-proxy 报告 `HasAmbientLight=true`（lux）、`HasProximity=true` |
+| 红外护眼发射（IR TX） | 未适配：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo` |
+| 耳机孔 | 未适配：MT6358 accdet 无 mainline 驱动（寄存器可读写，检测/换路驱动待移植） |
 | 前后摄像头 | 未适配：mainline 无 MT6771 camsys/ISP（sensor 为 GC13023） |
 
 ## 目录
