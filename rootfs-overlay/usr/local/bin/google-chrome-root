@@ -1,0 +1,4 @@
+#!/bin/sh
+# Chrome refuses to run as root (the Phosh session autologs in as root) unless
+# --no-sandbox is given; wrap it so desktop launchers work.
+exec /usr/bin/google-chrome-stable --no-sandbox "$@"

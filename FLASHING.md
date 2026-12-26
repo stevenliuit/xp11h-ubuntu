@@ -86,6 +86,24 @@ sync && reboot
 - 默认语言：`zh_CN.UTF-8`，输入法：ibus-libpinyin（超空格切换中英文）。
 - 屏幕竖屏为面板原生方向（1200×1920）；重力感应由 MPU-6500 提供（Phosh 旋转）。
 - 首次启动 `xp11h-grow-root.service` 会把 ext4 扩到整个 userdata 分区。
+- **Chrome 打不开**：Phosh 以 root 自动登录，而 Chrome 以 root 运行必须加
+  `--no-sandbox`（否则报 `Running as root without --no-sandbox is not supported`）。
+  仓库 `rootfs-overlay` 已带 `/usr/local/bin/google-chrome-root` 包装脚本和
+  `/root/.local/share/applications/{google-chrome,com.google.Chrome}.desktop`
+  覆盖（Exec 指向包装脚本）。如果已刷的镜像里 Chrome 图标仍无反应，在平板上执行：
+
+  ```sh
+  printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable --no-sandbox "$@"\n' > /usr/local/bin/google-chrome-root
+  chmod 755 /usr/local/bin/google-chrome-root
+  sed -i 's#^Exec=/usr/bin/google-chrome-stable#Exec=/usr/local/bin/google-chrome-root#' \
+      /usr/share/applications/google-chrome.desktop /usr/share/applications/com.google.Chrome.desktop
+  mkdir -p /root/.local/share/applications
+  cp /usr/share/applications/google-chrome.desktop /usr/share/applications/com.google.Chrome.desktop \
+      /root/.local/share/applications/
+  update-desktop-database /usr/share/applications; update-desktop-database /root/.local/share/applications
+  ```
+
+  命令行同样可用：`google-chrome-root`（或 `google-chrome-stable --no-sandbox`）。
 
 ## 已知缺口（未适配）
 
