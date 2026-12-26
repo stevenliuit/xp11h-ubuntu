@@ -78,3 +78,4 @@
 0083-drm-panel-add-Seewo-XP11H-HX8279D-panel-driver.patch
 0084-arm64-dts-mediatek-add-Seewo-XP11H-MT6771-board.patch
 0085-arm64-dts-mediatek-xp11h-volume-key-mapping.patch
+0086-arm64-dts-mediatek-xp11h-add-the-MT6771-MT6358-sound-card.patch
