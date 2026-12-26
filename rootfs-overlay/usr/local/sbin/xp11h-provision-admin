@@ -1,0 +1,82 @@
+#!/bin/sh
+# XP11H: create/refresh the default "admin" desktop account used for the Phosh
+# session (password: password, sudo group).  Root stays available via
+# `sudo -i` / `su -` (root password: password).
+#
+# Idempotent; can be run on an existing rootfs to apply the admin session
+# policy (autologin as admin, no ibus GTK env so Stevia/OSK works, screen
+# blank after 2 min, Monospace 10 so btop gets 25 rows, Shanghai timezone +
+# working NTP servers, MPU-6500 mount matrix via udev).
+set -u
+
+if ! id admin >/dev/null 2>&1; then
+	useradd -m -s /bin/bash -c "Admin" admin
+fi
+for g in sudo adm dialout cdrom floppy audio dip video plugdev users \
+	 netdev bluetooth scanner render input gpio i2c docker; do
+	getent group "$g" >/dev/null 2>&1 && usermod -aG "$g" admin
+done
+echo 'admin:password' | chpasswd
+echo 'admin ALL=(ALL:ALL) ALL' > /etc/sudoers.d/90-admin
+chmod 440 /etc/sudoers.d/90-admin
+
+# Default account for the Phosh autologin session.
+mkdir -p /etc/sddm.conf.d
+cat > /etc/sddm.conf.d/10-xp11h-autologin.conf <<'EOF'
+[General]
+DisplayServer=x11
+
+[Autologin]
+User=admin
+Session=phosh.desktop
+Relogin=false
+EOF
+
+# Timezone + NTP: the default pool (ntp.ubuntu.com) is unreachable on many
+# networks; ntp.aliyun.com / ntp.tencent.com / cn.pool.ntp.org reply quickly.
+ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+echo Asia/Shanghai > /etc/timezone
+mkdir -p /etc/systemd/timesyncd.conf.d
+cat > /etc/systemd/timesyncd.conf.d/10-xp11h.conf <<'EOF'
+[Time]
+NTP=ntp.aliyun.com ntp.tencent.com cn.pool.ntp.org
+FallbackNTP=ntp.aliyun.com ntp.tencent.com cn.pool.ntp.org
+EOF
+systemctl enable systemd-timesyncd >/dev/null 2>&1 || true
+
+# iio-sensor-proxy reads the raw MPU-6500 buffer; xp11h-accel.service enables
+# the IIO buffer itself and must stay disabled.
+systemctl disable xp11h-accel.service >/dev/null 2>&1 || true
+
+# Give admin the same language/input-source/Phosh defaults as root.
+mkdir -p /home/admin/.config/dconf /home/admin/.config/autostart
+if [ -f /root/.config/dconf/user ] && [ ! -f /home/admin/.config/dconf/user ]; then
+	cp -f /root/.config/dconf/user /home/admin/.config/dconf/user
+fi
+
+# The screen keyboard is Stevia (phosh-osk-stevia + phosh-osk-stevia-uim for
+# Chinese via uim:cn).  Do not force GTK_IM_MODULE=ibus: that makes GTK apps
+# bypass Wayland text-input so the OSK would not unfold automatically.
+sed -i -E '/^(GTK_IM_MODULE|QT_IM_MODULE|XMODIFIERS|QT_IM_MODULES)=/d' /etc/environment 2>/dev/null || true
+rm -f /home/admin/.config/autostart/ibus.desktop /home/admin/.config/environment.d/10-ibus.conf
+
+# Desktop defaults for admin: Chinese pinyin layout for Stevia's uim
+# completer, 2 min auto screen blank (dim before blank, no lock screen),
+# Monospace 10 for the terminal (btop needs 24 rows; gives 25x118).
+if command -v sudo >/dev/null 2>&1; then
+	su - admin -c "export XDG_RUNTIME_DIR=/run/user/$(id -u admin) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u admin)/bus;
+		gsettings set org.gnome.desktop.input-sources sources \"[('xkb', 'us'), ('ibus', 'uim:cn')]\";
+		gsettings set org.gnome.desktop.input-sources mru-sources \"[('xkb', 'us'), ('ibus', 'uim:cn')]\";
+		gsettings set org.gnome.desktop.interface gtk-im-module '';
+		gsettings set mobi.phosh.osk.Completers default hunspell;
+		gsettings set org.gnome.desktop.session idle-delay 120;
+		gsettings set org.gnome.desktop.screensaver idle-activation-enabled true;
+		gsettings set org.gnome.desktop.screensaver lock-enabled false;
+		gsettings set org.gnome.settings-daemon.plugins.power idle-dim true;
+		gsettings set org.gnome.desktop.interface monospace-font-name 'Monospace 10'" 2>/dev/null || true
+fi
+chown -R admin:admin /home/admin/.config /home/admin/.local 2>/dev/null || true
+
+# MPU-6500 mount matrix (see rootfs-overlay/etc/udev/rules.d/90-xp11h-accel-mount.rules)
+# and the other overlay files are installed by the normal overlay copy.
+echo "xp11h-provision-admin: done (admin / password, autologin admin)"

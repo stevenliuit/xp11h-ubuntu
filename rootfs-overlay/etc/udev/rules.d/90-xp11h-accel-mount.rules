@@ -1,0 +1,5 @@
+# MPU-6500 on the Seewo XP11H is mounted 90 degrees rotated relative to the
+# display (and the AXES are mirrored): with "0,-1,0;1,0,0;0,0,1" landscape
+# was 180 degrees off, so apply an extra 180 degree rotation around Z.
+# X' = +Y, Y' = -X, Z' = Z.
+SUBSYSTEM=="iio", ATTR{name}=="mpu6500", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"

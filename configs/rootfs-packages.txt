@@ -37,6 +37,9 @@ btop
 wget
 gcc
 
+# --- containers ---
+docker.io
+
 # --- время ---
 systemd-timesyncd
 
@@ -47,3 +50,9 @@ systemd-timesyncd
 #   photocraft-0.23.1-linux-aarch64.deb
 #   wordcraft-0.18.1-linux-aarch64.deb
 local:ai.storyteller
+
+# XP11H admin/Phosh session: screen keyboard with uim Chinese (pinyin) + GTK ibus module
+phosh-osk-stevia-uim
+uim-data
+uim-pinyin
+ibus-gtk3

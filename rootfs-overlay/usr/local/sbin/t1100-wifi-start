@@ -16,12 +16,22 @@
 #  3. ioctl WMT_IOCTL_FUNC_ONOFF_CTRL на /dev/stpwmt — «включить WLAN-функцию»,
 #     из него вызывается wlanProbe() и появляется wlan0.
 #
+# Boot-work wmt_drv асинхронный: сначала STP over BTIF (HIF_CONF), затем
+# PWR_ON с загрузкой двух ROMv4-патчей. Раньше func-on вызывался сразу после
+# modprobe wlan_drv_gen3 и обгонял boot-work: ioctl падал с "no hif info"
+# (OPID(32) timeout), после чего WLAN не поднимался до перезагрузки.
+# Ждём строку результата PWR_ON в dmesg (не дольше 40 с); wmt_lib_put_act_op
+# возвращает MTK_WCN_BOOL_TRUE (1) при успехе, 0 при ошибке.
+#
 # Патч 0048 ограничивает ожидание own (t1100_own_max=128), поэтому при неудаче
 # скрипт завершается ошибкой, но плату больше не вешает.
 set -u
 
 WMT_PARAMS="t1100_quiet_ms=100"
-WLAN_PARAMS="t1100_probe=0 t1100_rom_patch_mcif=0 t1100_pwr_on_done=0 t1100_no_fw_own=0"
+# t1100_pwr_on_done=1: CONSYS уже включён и ROMv4-патчи залиты boot-work'ом
+# wmt_drv; без этого wlanProbe повторно сбрасывает CONSYS и падает в
+# kalUpdateMACAddress (prDevHandler == NULL).  Совпадает с modprobe.d.
+WLAN_PARAMS="t1100_probe=0 t1100_rom_patch_mcif=0 t1100_pwr_on_done=1 t1100_no_fw_own=0"
 
 echo "t1100-wifi-start: modprobe wmt_drv"
 modprobe wmt_drv $WMT_PARAMS || { echo "wmt_drv: modprobe failed"; exit 1; }
@@ -37,8 +47,24 @@ if [ ! -e /dev/stpwmt ]; then
 	exit 1
 fi
 
+sleep 1
+
 echo "t1100-wifi-start: modprobe wlan_drv_gen3"
 modprobe wlan_drv_gen3 $WLAN_PARAMS || { echo "wlan_drv_gen3: modprobe failed"; exit 1; }
+
+i=0
+while [ "$i" -lt 200 ]; do
+	if dmesg | grep -q 'WMT_OPID_PWR_ON (BTIF STP, ROM patch) -> 1'; then
+		break
+	fi
+	if dmesg | grep -q 'WMT_OPID_PWR_ON (BTIF STP, ROM patch) -> 0'; then
+		echo "t1100-wifi-start: boot-work PWR_ON failed"
+		break
+	fi
+	sleep 0.2
+	i=$((i + 1))
+done
+echo "t1100-wifi-start: boot-work wait done after $i x 200 ms"
 
 echo "t1100-wifi-start: func on (ioctl)"
 /usr/local/sbin/t1100-wifi-func-on

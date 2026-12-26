@@ -1,10 +1,11 @@
+# T1100: внутренний Wi-Fi (CONSYS/MT6631) максимально рано при загрузке
 [Unit]
 Description=T1100: внутренний Wi-Fi (CONSYS/MT6631) максимально рано при загрузке
 Documentation=https://gitflic.ru/project/py6on/t1100-ubuntu
 # Зачем «рано»: MCU отдаёт driver-own только в узком окне после холодного
 # включения (единственный удачный прогон — журнал 16.11 11:47, count=16).
 # Поднимаем модули до того, как пользователь успеет зайти по ssh.
-# Подробности: docs/wifi-port-log.md §86, §95–§96; docs/wifi-handover.md.
+# Подробности: docs/wifi-port-log.md §86, §95–96; docs/wifi-handover.md.
 DefaultDependencies=no
 After=local-fs.target systemd-modules-load.service systemd-udev-settle.service
 After=mnt-vendor-nvdata.mount
@@ -13,15 +14,12 @@ Before=multi-user.target
 ConditionPathExistsGlob=/lib/modules/*/updates/wifi/wmt_drv.ko
 
 [Service]
+ExecCondition=/usr/local/sbin/xp11h-in-wifi-kernel
 Type=oneshot
 RemainAfterExit=yes
-# The vendor WLAN modules need CONFIG_CFG80211/WEXT/TESTMODE, which only the
-# "wifi" kernel has; in the base kernel the switch to it is done by
-# xp11h-kexec-wifi.service and this unit is skipped.
-ExecCondition=/usr/local/sbin/xp11h-in-wifi-kernel
 ExecStart=/usr/local/sbin/t1100-wifi-start
 # Скрипт сам завершается с 0 при неудаче; таймаут — страховка от зависания.
-TimeoutStartSec=60
+TimeoutStartSec=120
 SyslogIdentifier=t1100-wifi-start
 
 [Install]

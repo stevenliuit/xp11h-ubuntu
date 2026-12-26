@@ -1,4 +1,10 @@
 #!/bin/sh
-# Chrome refuses to run as root (the Phosh session autologs in as root) unless
-# --no-sandbox is given; wrap it so desktop launchers work.
-exec /usr/bin/google-chrome-stable --no-sandbox "$@"
+# Chrome launcher for the XP11H Phosh session.
+#  - --password-store=basic: avoid the gnome-keyring "authentication required"
+#    dialog on every start (the keyring is not unlocked by the autologin)
+#  - root cannot run Chrome with the sandbox -> --no-sandbox --test-type
+#    (--test-type suppresses the "unsupported flag" infobar)
+if [ "$(id -u)" = "0" ]; then
+	exec /usr/bin/google-chrome-stable --password-store=basic --no-sandbox --test-type "$@"
+fi
+exec /usr/bin/google-chrome-stable --password-store=basic "$@"
