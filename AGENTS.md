@@ -59,6 +59,21 @@
 - 红外护眼：确认 i2c1 0x49 的 alsps 芯片型号并找 mainline 驱动；IR LED（PWM_A/GPIO90）
 - BLE：控制器固件拒绝 LE 扫描（0x12 Command Disallowed），需 MTK 私有初始化序列
 
+### 参考源码（同 SoC，OPPO 开源内核）
+
+`https://github.com/oppo-source/android_kernel_oppo_mt6771`（分支 `oppo/mt6771_r_11`，
+OPPO R 系列 MT6771 开源内核）里有我们缺的 vendor 驱动的**参考实现**：
+
+- 耳机检测（MT6358 accdet）：`drivers/misc/mediatek/accdet/mt6358/accdet.c`、
+  `accdet.h`、`reg_accdet.h`（以及 `accdet_drv.c`）
+- 红外发射（护眼 IR LED，PWM）：`drivers/misc/mediatek/irtx/mtk_irtx_pwm.c`、
+  `mtk_irtx.h`
+- 传感器（alsps/gsensor 等）：树较大（6 万+ 文件，GitHub tree API 会截断），
+  需在本地 clone 后查 `drivers/misc/mediatek/sensors*` / `hwmon` / `alsps`
+
+移植思路：以这些 driver 为参考写 mainline 驱动（accdet → 一个 input/extcon 设备；
+irtx_pwm → 一个 LED/PWM 或 rc-core 发射器；alsps → 确认芯片后找 mainline iio 驱动）。
+
 ## 相关文档
 
 - `docs/xp11h-port.md` — XP11H 移植主日志（中文）
