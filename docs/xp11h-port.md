@@ -401,6 +401,31 @@ SMP: Total of 8 processors activated.
   （它只是跳板），并且 service 在切换前会把副核下线，两种情况下交接都是干净的。
 
 
+### 8.6 出声的最后一步：RT5509 smart PA（已勘察，待移植驱动）
+
+XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT5509 smart PA**：
+
+- 芯片位置：**I2C6 (0x11005000) @ 0x34**（原厂 live DT 里 `i2c@11005000` 下那个空的
+  `speaker_amp@34 { compatible = "mediatek,speaker_amp"; }` 桩节点；MT6771 参考设计
+  里就是 RT5509：I2C-6 0x34，另有 `SMARTPA RESET_N` GPIO 和 `SMARTPA INT`）。
+  MT6370 在 I2C5 @0x34，两者不冲突。
+- 输入：**AP 的 I2S1**，引脚是 GPIO138 func3 = `I2S1_LRCK`、GPIO139 func3 =
+  `I2S1_DO`（同一组脚 func1 是 AUD_DAT_MOSI0/1，即 SoC 的 smart PA 数据线；
+  stock DT 的 `aud_pins_smartpa_on` 把 GPIO174 切到 func2 = I2S0_DI 作参考回路）。
+- 已经做的：DTS 里打开 i2c6 并加上 `speaker_amp@34` 节点（补丁 0087）。
+  但 **RT5509 目前在 i2c6 上不应答（I2C 传输超时）**——很可能是 `SMARTPA RESET_N`
+  还拉着（GPIO 没释放），也可能是芯片没贴。
+- 还缺的两块（都是 BSP 级移植）：
+  1. **RT5509 驱动**：MTK BSP 里有 `sound/soc/codecs/rt5509.c`（I2S 输入的 ASoC
+     codec + I2C 初始化/校准），公开的 vendor 树（如 unplugged-vendor kernel-4.19、
+     ZTE mt6761 树）里有参考实现；还需要先把 RESET_N GPIO 拉高。
+  2. **machine driver 增加一条 DAI link**：AFE 的 `I2S1` DAI（mainline
+     `mt8183-dai-i2s.c` 已支持）→ RT5509 的 `rt5509-aif1`；同时 pinmux I2S1 三根线
+     （LRCK=GPIO138、DO=GPIO139、BCK 需再查原厂 `aud_clk_mosi` 那组引脚）。
+- 数字侧（AFE → ADDA → MT6358 → DAC）已验证完全正常，声卡/音量键/PipeWire 都在工作；
+  现在缺的只是"I2S1 → RT5509 → 喇叭"这一段。
+
+
 ## 9. 尚未上机验证 / 下一步
 
 **没有刷机，也没有对设备做任何写入。** 以下都只是静态/离线验证结果，需要在获得机主明确同意后实测：
