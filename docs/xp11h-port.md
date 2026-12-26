@@ -341,6 +341,44 @@ cmdline 都已带 `maxcpus=1`，不是参数问题）。
 wifi 内核是 `CONFIG_BT=y`（内建），没有 `bluetooth.ko`，modprobe 会 FATAL
 并让 `t1100-bt.service` 失败。
 
+### 8.4 音频：声卡起来了，音量键真的在调音量
+
+XP11H 之前**完全没有声卡**（`/dev/snd` 里只有 timer），所以音量键即使上报了也无处可调。
+这一轮把 MT6771/MT6358 声卡接上了：
+
+- DTS 里加了一个 `sound` 节点（`compatible = "mediatek,mt6771-mt6358"`）。AFE 在
+  0x11220000（mt8183.dtsi 继承，MT6771 与 MT8183 寄存器兼容），codec 是 PMIC 里的
+  MT6358（mt6358.dtsi 的 `mediatek,mt6358-sound`），machine driver 用的是本项目为
+  T1100 写的 `sound/soc/mediatek/mt6771/mt6771-mt6358.c`（DL1/ADDA 播放、UL1/ADDA 录音）。
+  T1100 需要 `amp-gpios = <&pio 159>`（外接功放使能），XP11H 的功放在 MT6370 里，
+  没有这个 GPIO，故省略（驱动把它当可选）。
+- 内核配置本来就有 `CONFIG_SND_SOC_MT6358=y` 和 `CONFIG_SND_SOC_MT6771_MT6358=y`。
+- 结果：声卡注册为 `mt6771-mt6358`（`pcmC0D0p` 播放、`pcmC0D1c` 录音），
+  PipeWire 把它认成 "MT6358 speaker" sink / "MT6358 microphone" source。
+- **PipeWire 之前在 root 会话里根本没跑**（发行版的服务带 `ConditionUser=!root`）。
+  把仓库 `rootfs-overlay/etc/systemd/user/*/90-allow-root.conf`（`ConditionUser=`）
+  部署到设备后，PipeWire/WirePlumber 在 root 会话里正常起来。
+- 路由要手动设一次（和 T1100 一样）：AFE 的 `ADDA_DL_CH*→DL1_CH*` 开关、codec 的
+  `DAC In Mux = Normal Path`、`HPL/HPR Mux = LoudSPK Playback`，以及声卡自己的
+  "Speaker Switch"（pin switch，**必须先 Off 再 On**，直接写 on 是空操作）。
+  这些都收进了 `rootfs-overlay/usr/local/bin/xp11h-audio-mixer.sh` +
+  `xp11h-audio-mixer.service`（开机自动执行）。
+  小工具 `ctlroute`/`ctlenum`（仓库 `tools/device/`）只能操作枚举量，
+  为此新增了 `tools/device/ctlset.c`（布尔/整数开关）。
+- **音量键实测生效**：音量 30% 时按 3 下音量+，PipeWire 音量 0.30 → 0.36 → 0.42 → 0.48
+  （每次 +6%），音量- 同理。（Phosh 下拉菜单里的音量条不会跟着硬件键刷新，
+  但 OSD 弹窗显示的是真实音量。）
+- **扬声器仍然没有声音**（下一步）：XP11H 的喇叭不是接 MT6358 的 SPK 模拟输出，
+  而是 MTK 的 "smart PA"：MT6358 用 I2S（aud_smartpa 那组 pin: aud_clk_mosi /
+  aud_dat_mosi / aud_dat_miso）把数据送给 **Richtek RT5509**（i2c6 0x34，即原厂 DT 里
+  那个空的 `speaker_amp@34` 桩节点；MT6771 参考设计里也是 RT5509，带 SMARTPA RESET_N
+  和 INT）。mainline 的 mt6358 codec 没有 smart PA 的 AIF，也没有 RT5509 驱动，
+  所以模拟输出路径怎么配都没有声音。要出声需要：① 移植 MT6358 的 smart PA I2S 通路；
+  ② 移植/新写 RT5509 的 I2C 驱动（含复位 GPIO 与初始化寄存器序列）。
+  目前数字侧已经完全正常（PCM 持续 RUNNING、hw_ptr 推进、DAPM Speaker/Headphone Jack
+  都是 On），缺的就是最后这两步。
+
+
 ## 9. 尚未上机验证 / 下一步
 
 **没有刷机，也没有对设备做任何写入。** 以下都只是静态/离线验证结果，需要在获得机主明确同意后实测：
