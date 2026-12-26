@@ -1,14 +1,18 @@
 From: xp11h-port <xp11h-port@localhost>
-Date: Sat, 26 Dec 2026 23:30:00 +0800
-Subject: [PATCH] arm64: dts: mediatek: xp11h: i2c6 pinmux, i2c1 400 kHz + ALSPS, MT6370 flash LED
+Date: Sun, 27 Dec 2026 02:20:00 +0800
+Subject: [PATCH] arm64: dts: mediatek: xp11h: i2c6 pinmux, i2c-gpio sensor bus (EM3071x), MT6370 flash LED
 
 - i2c6 (RT5509 smart PA): add pinmux for GPIO11/GPIO12 function 3
   (SCL6/SDA6, bias-pull-up) and clock-frequency = 400 kHz.  Without the
   pinmux the controller timed out instead of returning NACK.
-- i2c1: clock-frequency = 400 kHz and describe the ALSPS at 0x49
-  ("everlight,em3071x") seen in the stock DT.  Note: the chip currently
-  does not ACK on mainline i2c1 (see docs/xp11h-port.md), the node is
-  groundwork only.
+- sensors: the mainline i2c-mt65xx controller on 0x11011000 does not get
+  an ACK from the Everlight EM3071x ALS/PS (7-bit address 0x24, stock DT
+  "0x49" is its 8-bit address), although the MPU-6500 on the same wires
+  answers.  Move both to a bit-banged i2c-gpio bus on the same pads
+  (GPIO81 = SDA1, GPIO84 = SCL1) and keep &i2c1 disabled.  Both devices
+  work there (verified on hardware); the IMU keeps using its hrtimer
+  software trigger and the udev mount matrix.  Describe the ALS/PS at
+  0x24 with compatible "everlight,em3071x".
 - MT6370 flash LED: add the "mediatek,mt6370-flashlight" cell with one
   joint-mode LED (led-sources = <0 1>, function "flash", white).  This
   creates /sys/class/leds/white:flash, which Phosh's torch-manager uses
@@ -54,25 +58,80 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/bo
  		regulators {
  			dsvbst {
  				regulator-name = "mt6370-dsv-vbst";
-@@ -568,10 +591,17 @@
-  */
- &i2c1 {
- 	status = "okay";
-+	clock-frequency = <400000>;
+@@ -554,24 +577,57 @@
  
- 	imu@68 {
- 		compatible = "invensense,mpu6500";
- 		reg = <0x68>;
+ 
+ /*
+- * I2C1 (0x11011000): the motion/light sensor bus of the stock DT
+- * (i2c@11011000: alsps@49, gsensor@68, gyro@69, msensor@30, all with
+- * MTK's private "mediatek,*" sensor-hub compatibles).  Probing showed the
+- * chip at 0x68 is an InvenSense MPU-6500 (WHO_AM_I 0x70): a 6-axis IMU
+- * covering both the accelerometer and the gyroscope.  0x69, 0x49 and
+- * 0x30 do not answer, so only the IMU is described here.
++ * I2C1 sensor bus (0x11011000): stock DT lists alsps@49, gsensor@68,
++ * gyro@69, msensor@30.  Probing shows 0x68 is an InvenSense MPU-6500
++ * (WHO_AM_I 0x70, 6-axis IMU) and the ALS/PS is an Everlight EM3071x at
++ * 7-bit address 0x24 (stock DT's "0x49" is its 8-bit write address).
++ *
++ * The mainline i2c-mt65xx controller does not get an ACK from the EM3071x
++ * (neither at 0x24 nor 0x49), while the MPU-6500 on the same wires answers;
++ * the stock 4.4 kernel used its own controller driver.  Bit-banging the same
++ * two pads (GPIO81 = SDA1, GPIO84 = SCL1) with i2c-gpio makes BOTH devices
++ * work, so the sensors live on i2c-gpio-1 and the mt65xx i2c1 node stays
++ * disabled.
+  *
+  * The stock DT gives the gsensor no interrupt line and MTK's sensor hub
+- * polls it; the mainline inv-mpu6050 driver needs a trigger for its
+- * buffer, so it is fed by a software trigger (iio hrtimer) instead of a
+- * hardware IRQ.
+- */
++ * polls it; the mainline inv-mpu6050 driver is fed by a software trigger
++ * (iio hrtimer) instead of a hardware IRQ.
++ */
++&pio {
++	i2c1_gpio_pins: i2c1-gpio-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO81__FUNC_GPIO81>,
++				 <PINMUX_GPIO84__FUNC_GPIO84>;
++			bias-pull-up;
++		};
 +	};
++};
 +
-+	alsps@49 {
-+		compatible = "everlight,em3071x";
-+		reg = <0x49>;
-+		status = "okay";
+ &i2c1 {
+-	status = "okay";
+-
+-	imu@68 {
+-		compatible = "invensense,mpu6500";
+-		reg = <0x68>;
++	status = "disabled";
++};
++
++/ {
++	i2c1_gpio: i2c-gpio-1 {
++		compatible = "i2c-gpio";
++		pinctrl-names = "default";
++		pinctrl-0 = <&i2c1_gpio_pins>;
++		sda-gpios = <&pio 81 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&pio 84 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		i2c-gpio,delay-us = <5>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		imu@68 {
++			compatible = "invensense,mpu6500";
++			reg = <0x68>;
++		};
++
++		alsps@24 {
++			compatible = "everlight,em3071x";
++			reg = <0x24>;
++			status = "okay";
++		};
  	};
  };
  
-@@ -590,8 +620,21 @@
+@@ -590,8 +646,21 @@
   * at 0x34 instead of timing out, i.e. the RT5509 itself does not answer yet
   * (needs its RESET_N/enable and/or supply; see docs/xp11h-port.md).
   */

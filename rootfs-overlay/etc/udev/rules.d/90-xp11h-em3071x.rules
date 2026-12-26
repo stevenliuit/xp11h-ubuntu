@@ -1,0 +1,5 @@
+# Everlight EM3071x ALS/PS (I2C address 0x24 on the i2c-gpio sensor bus).
+# iio-sensor-proxy needs PROXIMITY_NEAR_LEVEL to expose the proximity sensor;
+# the EM3071x PS_DATA reading is 0..255, ~70 in open air, so treat >= 100 as
+# near / covered.
+SUBSYSTEM=="iio", ATTR{name}=="em3071x", ENV{PROXIMITY_NEAR_LEVEL}="100"

@@ -87,3 +87,4 @@
 0092-ASoC-mediatek-mt6771-add-the-I2S1-RT5509-sound-card.patch
 0093-power-supply-mt6370-charger-raise-ICHG-set-input-current.patch
 0094-arm64-dts-mediatek-xp11h-i2c6-pinmux-i2c1-alsps-flash-led.patch
+0095-iio-light-add-Everlight-EM3071x-ALS-PS-driver.patch

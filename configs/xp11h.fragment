@@ -100,6 +100,13 @@ CONFIG_IP6_NF_RAW=m
 CONFIG_NET_SCH_HTB=m
 CONFIG_NET_CLS_U32=m
 CONFIG_DUMMY=m
+
+# Sensors on the bit-banged i2c-gpio bus (GPIO81/84): the mt65xx i2c1
+# controller does not get an ACK from the EM3071x ALS/PS.  The IMU stays on
+# inv-mpu6050 (hrtimer trigger, udev mount matrix); EM3071x gets a mainline
+# IIO ALS/PS driver (patch 0095, i2c address 0x24).
+CONFIG_I2C_GPIO=m
+CONFIG_EM3071X=m
 #
 # ABI WARNING: do NOT enable VXLAN, IPVLAN, NET_CLS_CGROUP, CGROUP_NET_PRIO
 # or CGROUP_NET_CLASSID on XP11H.  They add/move fields in struct net_device
