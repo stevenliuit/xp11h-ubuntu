@@ -10,12 +10,29 @@
 
 #include <linux/module.h>
 #include <linux/kernel.h>
+#include <linux/fs.h>
 #include <linux/skbuff.h>
 #include <net/bluetooth/bluetooth.h>
+#include <net/bluetooth/hci.h>
 #include <net/bluetooth/hci_core.h>
 
 #define BT_STP_TYPE	0
 #define WMTDRV_TYPE_BT	0
+
+/*
+ * Factory BD address.
+ *
+ * The MT6631 controller comes up with a dummy address (00:00:46:xx:xx:xx,
+ * derived from the chip id).  The real per-device address lives in the
+ * AP_CFG_RDEB BT_Addr NVRAM record, exactly like the vendor stack does
+ * (drivers/bluetooth/btmtk.c in mainline uses the same vendor opcode).
+ * Peripherals that were bonded to this tablet (a Bluetooth remote, for
+ * example) only talk to the original address, so push it to the controller
+ * right after power-on:  HCI vendor command 0xFC1A, 6 address bytes in
+ * HCI (least significant byte first) order.
+ */
+#define BT_ADDR_NVRAM	"/mnt/vendor/nvdata/APCFG/APRDEB/BT_Addr"
+#define HCI_VSC_SET_BDADDR	0xfc1a
 
 extern int mtk_wcn_wmt_func_on(int type);
 extern int mtk_wcn_wmt_func_off(int type);
@@ -53,6 +70,59 @@ static void t1100_bt_event_cb(void)
 	/* в bluez-режиме данные приходят через if_rx; событие — просто сигнал */
 }
 
+/*
+ * Read the factory address from NVRAM and program it into the controller.
+ * The NVRAM record starts with the address in "display" order
+ * (dc:b1:31:xx:xx:xx); the HCI vendor command wants the bytes reversed.
+ */
+static void t1100_bt_set_factory_bdaddr(struct hci_dev *hdev)
+{
+	u8 addr[6];
+	struct file *fp;
+	loff_t pos = 0;
+	ssize_t n;
+	struct sk_buff *skb;
+	struct hci_command_hdr hdr;
+	int i;
+
+	fp = filp_open(BT_ADDR_NVRAM, O_RDONLY, 0);
+	if (IS_ERR(fp)) {
+		pr_info("t1100-bt: no %s, keeping controller address\n",
+			BT_ADDR_NVRAM);
+		return;
+	}
+	n = kernel_read(fp, addr, sizeof(addr), &pos);
+	filp_close(fp, THIS_MODULE);
+	if (n != sizeof(addr)) {
+		pr_warn("t1100-bt: short BT_Addr read (%zd)\n", n);
+		return;
+	}
+
+	/* reverse into HCI order */
+	for (i = 0; i < 6; i++)
+		hdev->bdaddr.b[i] = addr[5 - i];
+
+	/*
+	 * hci_send_cmd() is not exported, so build the command frame here and
+	 * hand it to our own ->send() callback.
+	 */
+	skb = bt_skb_alloc(HCI_COMMAND_HDR_SIZE + sizeof(hdev->bdaddr),
+			   GFP_ATOMIC);
+	if (!skb)
+		return;
+	hdr.opcode = cpu_to_le16(HCI_VSC_SET_BDADDR);
+	hdr.plen = sizeof(hdev->bdaddr);
+	hci_skb_pkt_type(skb) = HCI_COMMAND_PKT;
+	memcpy(skb_put(skb, HCI_COMMAND_HDR_SIZE), &hdr, HCI_COMMAND_HDR_SIZE);
+	memcpy(skb_put(skb, sizeof(hdev->bdaddr)), &hdev->bdaddr,
+	       sizeof(hdev->bdaddr));
+	hdev->send(hdev, skb);
+
+	pr_info("t1100-bt: factory BD address %02X:%02X:%02X:%02X:%02X:%02X set (0xfc1a)\n",
+		hdev->bdaddr.b[5], hdev->bdaddr.b[4], hdev->bdaddr.b[3],
+		hdev->bdaddr.b[2], hdev->bdaddr.b[1], hdev->bdaddr.b[0]);
+}
+
 static int t1100_bt_open(struct hci_dev *hdev)
 {
 	int ret;
@@ -74,6 +144,9 @@ static int t1100_bt_open(struct hci_dev *hdev)
 
 	t1100_bt_powered = true;
 	set_bit(HCI_RUNNING, &hdev->flags);
+
+	/* the controller only accepts HCI commands once it is powered */
+	t1100_bt_set_factory_bdaddr(hdev);
 
 	return 0;
 }
