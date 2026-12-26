@@ -24,8 +24,15 @@ INITRAMFS=${INITRAMFS:-$ROOT/build/xp11h/initramfs.cpio.gz}
 OUT=${OUT:-$ROOT/build/xp11h/boot_xp11h_test.img}
 # cmdline: bootopt= is kept for LK; root is the 108 GiB userdata partition
 # (mmcblk0p37) where the Linux rootfs image is written. panic=10 + ramoops
-# match the DTS/chosen so failures leave a persistent pstore log.
-CMDLINE=${CMDLINE:-"bootopt=64S3,32N2,64N2 console=tty0 maxcpus=1 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000"}
+# match the DTS/chosen so failures leave a persistent pstore log.  No
+# console=tty0: kernel messages on fbcon made the panel visibly flicker;
+# logs still go to the journal and the expdb dump service.
+# maxcpus is placed last so it overrides any earlier value on the LK command
+# line (Linux parses boot parameters left to right).  maxcpus=1 is required:
+# with maxcpus=8 the board hangs in PSCI secondary CPU bring-up before the
+# USB gadget/initramfs comes up.  Instead, CPU0 frequency is scaled through
+# mtk-cpufreq (CPU OPP tables + vproc/vsram supplies in the XP11H DTS).
+CMDLINE=${CMDLINE:-"bootopt=64S3,32N2,64N2 panic=10 loglevel=7 root=/dev/mmcblk0p37 rootwait rw pstore.backend=ramoops ramoops.mem_address=0x54410000 ramoops.mem_size=0xe0000 ramoops.record_size=0x10000 ramoops.console_size=0x40000 ramoops.pmsg_size=0x10000 maxcpus=1"}
 # Mainline arm64 Image has text_offset=0 and must be loaded 2 MiB aligned;
 # the stock MTK header loads at 0x40080000, which is not aligned.
 KERNEL_ADDR=${KERNEL_ADDR:-0x40200000}
