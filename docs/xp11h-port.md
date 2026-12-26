@@ -243,7 +243,105 @@ stock `boot.img`（`boot` = `/dev/block/mmcblk0p29`，32 MiB，单分区无 A/B�
 - Ubuntu 26.10 rootfs 同步优化：改为 2.5 GiB ext4 镜像（首启 `xp11h-grow-root.service` 扩到 108 GiB，首次写入从 ~170 秒降到 ~50 秒），并新增 `xp11h-save-logs.service/.timer`（每 30 秒把 Ubuntu 的 dmesg/journal 写入 expdb 分区，便于从 Android 读取）。
 - 关于屏幕上的 `amba d810000/d910000/da10000/db10000.cpu-debug: deferred probe pending`：这是 4 个 A73 大核的 ARM CoreSight CPU debug 调试组件未 probe，不是 CPU 故障；`cpu0: failed to get proc regulator` 是尚未添加 CPU OPP/供电节点（cpufreq 未启用），不影响运行。文字登录界面是因为当前 rootfs 仅是最小验证镜像；后续装 Phosh 触屏桌面。
 
-## 8. 尚未上机验证 / 下一步
+## 8. 2026-12-26：音量键、蓝牙地址与"开机即用"
+
+这一轮把三件事做实了：音量键（全部正确上报）、蓝牙本机地址（恢复出厂地址）、
+以及**上电后无人值守自动进入带 Wi-Fi/蓝牙的桌面**（不依赖 SSH、也不刷机）。
+
+### 8.1 音量键/电源键：实测通路与修复
+
+在真机上逐键按压 + 抓 `KP_MEM*` 寄存器（`work/start_kpd_monitor5.sh`，轮询
+`/dev/mem` 的 `0x10010000`），结论：
+
+| 按键 | 实际通路 | 修复前上报 | 修复后 |
+|---|---|---|---|
+| 音量- | SoC 键盘控制器 `0x10010000`（LK 留下的 `KP_SEL=0x1c70`，3 行 × 3 列） | `KEY_VOLUMEDOWN`(114) | 不变（正确） |
+| 音量+ | **MT6358 PMIC 的 HOMEKEY 引脚** | `KEY_HOME`(102) | `KEY_VOLUMEUP`(115) |
+| 电源键 | PMIC PWRKEY | `KEY_POWER`(116) | 不变（正确） |
+
+- 按下音量- 时 `KP_MEM1..KP_MEM4` 会清掉**一整列**（bit 0, 9, 18, … 63，
+  即 slot % 3 == 0 的那一列）。slot 0 正是原厂 DT `kpd-hw-init-map` 里的
+  "hardware key 0" = `KEY_VOLUMEDOWN`，与实测一致。`xp11h_kpd`（轮询式模块，
+  不用中断，因为 in-tree `mt6779-keypad` 一打开就把板子挂死）据此上报。
+- 音量+ 根本不在键盘控制器上：它接的是 PMIC HOMEKEY，`mtk-pmic-keys` 只能
+  报成 `KEY_HOME`。修法是 DT 覆盖：
+
+```dts
+&mt6358keys {
+	home {
+		linux,keycodes = <KEY_VOLUMEUP>;
+	};
+};
+```
+
+  改动落在 `patches/0085-arm64-dts-mediatek-xp11h-volume-key-mapping.patch`。
+  设备上验证：新 DT 里 `.../pmic/keys/home/linux,keycodes = 00000073`（=115），
+  按音量+ → `event0 code=115`，按音量- → `event2 code=114`，按电源键 →
+  `event0 code=116`。
+
+- 顺带确认：LK 已经把 KPCOL/KPROW 引脚切到键盘功能（`mt8183-pinctrl` 看到
+  GPIO57/58/59/60/63/64/70/71、GPIO91/92/93/94 的 mode 是 8/9，即 KP 功能），
+  Linux 侧 `&keyboard` 保持 `status = "disabled"`（in-tree 驱动的
+  ROWMASK/COLMASK 与这块 3×3 矩阵对不上，且会算越界 scancode）。
+
+### 8.2 蓝牙：出厂 BD 地址 + BLE 的硬限制
+
+- **本机地址**：控制器上电后是芯片 ID 派生的假地址 `00:00:46:07:88:01`；
+  真正的出厂地址在 `nvdata/APCFG/APRDEB/BT_Addr`（前 6 字节
+  `dc:b1:31:05:f1:b5`，flash 里的 nvdata 完好，也已复制进 rootfs）。标准
+  HCI `Write BD Addr` 被拒（`Command Disallowed`），但 MTK 的厂商命令
+  **HCI 0xFC1A** 可以写（mainline `btmtk_set_bdaddr()` 用的是同一个 opcode）：
+  载荷 6 字节按 **LSB 优先** 排（`b5 f1 05 31 b1 dc`）。已在
+  `bt/t1100_bt.c` 里实现：开 BT 电源后自动读 NVRAM 并下发，同时更新
+  `hdev->bdaddr`。验证：`Controller DC:B1:31:05:F1:B5 (public)`，
+  `Read BD Address` 回读 `B5 F1 05 31 B1 DC`。
+- **BLE 扫描在本机不可用**（实测，非猜测）：
+  - `LE Set Scan Parameters` 返回 `Success`，但 `LE Set Scan Enable`
+    返回 **`0x12 Command Disallowed`**；LE5 的 `0x2041/0x2042`（扩展扫描）
+    被接受，但 20 秒内 **0 条** `LE Advertising Report`；
+  - `Read LE Host Supported Features`(0x0C52/0x0C53) → `0x0C Command
+    Disallowed`，`Read Local Supported Features`(0x1003) → `Unknown HCI
+    Command`：这块控制器的 HCI 实现是精简子集；
+  - 控制器能力位 `Read LE Features` = `10 00 BF 3E 8D FE DB FF 5B 87`
+    （有 LE Privacy，无 LE Extended Advertising）；
+  - 结论：BLE 广播在控制器/固件层就被挡住，主机栈无法绕过（缺的是 MTK
+    私有的 BT 固件初始化序列，我们的 vendor 树里没有）。
+  - **经典蓝牙（BR/EDR）正常**：Inquiry 能稳定看到手机
+    `40:45:DA:09:70:91 GigaX Y11`（RSSI −46 dBm）。
+- 因此"手机能搜到很多、平板只能搜到手机"的原因是：手机同时在做 BLE 扫描，
+  而平板的 BLE 扫描是死的；能看到的只有经典蓝牙设备。用户要用的遥控器
+  （`YYYKQ`）在手机里可见，但**在经典 Inquiry 下从不出现**（配对模式下也不
+  出现），符合"纯 BLE 设备"的特征。
+
+### 8.3 开机即用：base 内核 → 自动 kexec → Wi-Fi/蓝牙内核
+
+boot 分区里放的是 **base 内核**（`boot_xp11h_cpufreqmod.img`），它没有
+`CONFIG_CFG80211/WEXT/TESTMODE/BT`，vendor 的 MT6631 模块在它里面加载不了；
+带 Wi-Fi/蓝牙的内核是 `wifi-Image`（`LOCALVERSION=-xp11h-wifi1`），但 LK 直接
+引导那个 boot.img 会在 initramfs 之前卡死（原因未查清，两份 boot.img 的
+cmdline 都已带 `maxcpus=1`，不是参数问题）。
+
+于是用**不刷机**的办法补上：rootfs 里新增 `xp11h-kexec-wifi.service`
+（`rootfs-overlay/usr/local/sbin/xp11h-kexec-wifi`），开机早期把 wifi 内核
+用 `kexec -c -l` 装进内存再 `kexec -e` 切过去；切过去后 systemd 重新起来，
+`xp11h-in-wifi-kernel` 这个 ExecCondition 放行 `t1100-wifi-early.service`
+和 `t1100-bt.service`（在 base 内核里跳过，避免去动没有 CFG80211 的模块）。
+
+实测重启时间线（2026-12-26）：
+
+```
+04:16:47  base 内核启动 → xp11h-kexec-wifi.service 开始装 wifi 内核
+04:16:52  kexec -e 切换
+04:17:26  wifi 内核启动（服务自检："already running the wifi kernel"）
+          → wlan0 up（扫描到 20 个热点）、hci0 = DC:B1:31:05:F1:B5、
+            SDDM 自动登录 root、Phosh 桌面起来
+```
+
+`/usr/local/sbin/t1100-bt-up` 里原来的 `modprobe bluetooth` 要去掉：
+wifi 内核是 `CONFIG_BT=y`（内建），没有 `bluetooth.ko`，modprobe 会 FATAL
+并让 `t1100-bt.service` 失败。
+
+## 9. 尚未上机验证 / 下一步
 
 **没有刷机，也没有对设备做任何写入。** 以下都只是静态/离线验证结果，需要在获得机主明确同意后实测：
 
