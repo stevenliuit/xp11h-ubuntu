@@ -80,7 +80,7 @@ mkdir -p /dev/pts /dev/shm /sys/kernel/config /sys/kernel/debug
 mount -t devpts devpts /dev/pts 2>/dev/null
 mount -t tmpfs none /dev/shm 2>/dev/null
 mount -t debugfs none /sys/kernel/debug 2>/dev/null
-mount -t tmpfs -o size=640m tmpfs /tmp 2>/dev/null
+mount -t tmpfs -o size=3g tmpfs /tmp 2>/dev/null
 
 echo ""
 echo "=== XP11H-INITRAMFS-START ==="
