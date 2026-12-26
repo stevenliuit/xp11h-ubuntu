@@ -84,3 +84,4 @@
 0089-arm64-dts-mediatek-xp11h-enable-i2c1-and-the-MPU-6500-IMU.patch
 0090-arm64-dts-mediatek-xp11h-enable-the-SD-card-slot-MSDC1.patch
 0091-ASoC-rt5509-add-mainline-driver-for-the-Richtek-RT5509.patch
+0092-ASoC-mediatek-mt6771-add-the-I2S1-RT5509-sound-card.patch

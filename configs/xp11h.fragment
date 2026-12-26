@@ -38,3 +38,5 @@ CONFIG_IIO_HRTIMER_TRIGGER=y
 # Richtek RT5509 smart speaker amplifier on i2c6 0x34 (driver ported from
 # the MediaTek vendor BSP; machine-card hookup pending hardware bring-up).
 CONFIG_SND_SOC_RT5509=m
+# Separate I2S1 -> RT5509 sound card (bring-up; DT node not added yet).
+CONFIG_SND_SOC_MT6771_RT5509=m

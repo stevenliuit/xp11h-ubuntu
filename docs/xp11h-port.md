@@ -491,8 +491,11 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
   `sound/soc/codecs/rt5509.c` + `rt5509.h`（补丁 `0091`，配置
   `CONFIG_SND_SOC_RT5509=m`）：保留 vendor 寄存器表/初始化表/上下电 DAPM
   序列/DAI `rt5509-aif1`，去掉 rt-regmap 与 sysfs 校准。`LOCALVERSION=` 下
-  编译出 `snd-soc-rt5509.ko` 通过。由于芯片目前在 i2c6 上仍无 ACK，machine
-  card 的 I2S1 DAI link 与 DT 节点暂未启用。硬件侧已确认：stock DT 的
+  编译出 `snd-soc-rt5509.ko` 通过。另加了独立声卡驱动 `mt6771-rt5509.c`
+  （补丁 `0092`，`CONFIG_SND_SOC_MT6771_RT5509=m`，编译通过）：单独注册
+  “I2S1 ↔ rt5509-aif1” 的声卡，不动现有的 `mt6771-mt6358` 声卡，即使 RT5509
+  没探到也只影响这张卡、不会破坏麦克风/MT6358 声卡。由于芯片目前在 i2c6 上
+  仍无 ACK，该卡的 DT 节点与 I2S1 pinmux 暂未加入板级 DTS。硬件侧已确认：stock DT 的
   `extamp_pullhigh/low` 是 **GPIO177**（外置功放使能），实测把 GPIO177
   拉高后 0x34 仍不应答，需继续查 RT5509 的 RESET_N/供电或 I2S1 引脚
   （参考设计/k71v1 用 GPIO170/171/172 func1 = I2S1_BCK/LRCK/DO + GPIO174
