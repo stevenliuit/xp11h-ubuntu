@@ -1,0 +1,98 @@
+#!/bin/sh
+# Persist the user's chosen screen brightness on the XP11H.
+#
+# systemd-backlight alone is not enough here: when Phosh/gsd-power blanks the
+# screen after idle it drops the PWM backlight to a very low dim value (40 of
+# 1023 on the XP11H).  If the tablet is switched off or rebooted while the
+# screen is off, systemd-backlight saves that dim value and the next boot
+# restores it - the display comes up almost dark.  The user's brightness is
+# still the last value that was set while the session was active.
+#
+# So: `watch` polls the backlight and remembers the brightness only while the
+# admin Wayland session reports IdleHint=no (active user, not idle dim/blank)
+# and the value has been stable for a few seconds.  The systemd-backlight@
+# instance is overridden to run `load` on boot and a no-op `save` on shutdown,
+# so the dim value is never written to persistent storage.
+#
+# Usage: xp11h-backlight load|save|watch|status
+
+STATE_DIR=/var/lib/xp11h-backlight
+STATE=$STATE_DIR/brightness
+BL=/sys/class/backlight/backlight
+
+session_id() {
+	for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+		[ "$(loginctl show-session "$s" -p Name --value 2>/dev/null)" = "admin" ] || continue
+		[ "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" = "wayland" ] || continue
+		echo "$s"
+		return
+	done
+}
+
+idle_hint() {
+	s=$(session_id)
+	[ -n "$s" ] || { echo unknown; return; }
+	loginctl show-session "$s" -p IdleHint --value 2>/dev/null || echo unknown
+}
+
+load() {
+	mkdir -p "$STATE_DIR"
+	max=$(cat "$BL/max_brightness" 2>/dev/null || echo 0)
+	v=$(cat "$STATE" 2>/dev/null || true)
+	case "$v" in ''|*[!0-9]*) v=0 ;; esac
+	if [ "$v" -ge 1 ] && [ "$v" -le "$max" ]; then
+		echo "$v" > "$BL/brightness"
+		echo "xp11h-backlight: restored $v"
+	else
+		# First boot: seed from the kernel/DT default so we never start dark.
+		cur=$(cat "$BL/brightness" 2>/dev/null || echo 0)
+		echo "$cur" > "$STATE"
+		echo "xp11h-backlight: no saved value, seeded $cur"
+	fi
+}
+
+save() {
+	# The watcher already persisted the active-user brightness.  Saving the
+	# current value here would store the idle dim/blank value.
+	:
+}
+
+watch() {
+	mkdir -p "$STATE_DIR"
+	saved=$(cat "$STATE" 2>/dev/null || true)
+	last_b=""
+	stable=0
+	while :; do
+		b=$(cat "$BL/brightness" 2>/dev/null || true)
+		idle=$(idle_hint)
+		if [ "$idle" = "no" ] && [ -n "$b" ] && [ "$b" -ge 1 ] 2>/dev/null; then
+			if [ "$b" = "$last_b" ]; then
+				stable=$((stable + 1))
+			else
+				stable=0
+			fi
+			if [ "$stable" -ge 3 ] && [ "$b" != "$saved" ]; then
+				echo "$b" > "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE" && saved=$b
+				echo "xp11h-backlight: saved $b"
+			fi
+		else
+			stable=0
+		fi
+		last_b=$b
+		sleep 1
+	done
+}
+
+status() {
+	echo "brightness: $(cat "$BL/brightness" 2>/dev/null)/$(cat "$BL/max_brightness" 2>/dev/null) (actual $(cat "$BL/actual_brightness" 2>/dev/null))"
+	echo "saved:      $(cat "$STATE" 2>/dev/null || echo none)"
+	echo "session:    $(session_id) idle=$(idle_hint)"
+}
+
+case "${1:-status}" in
+load) load ;;
+save) save ;;
+watch) watch ;;
+status) status ;;
+*) echo "usage: $0 load|save|watch|status" >&2; exit 2 ;;
+esac

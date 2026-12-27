@@ -1,0 +1,11 @@
+[Unit]
+Description=Remember the XP11H user screen brightness (ignore idle dim/blank)
+After=multi-user.target
+
+[Service]
+ExecStart=/usr/local/sbin/xp11h-backlight watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

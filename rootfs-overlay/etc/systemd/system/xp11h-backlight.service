@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore the user's XP11H screen brightness
+After=systemd-backlight@backlight:backlight.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/xp11h-backlight load
+
+[Install]
+WantedBy=multi-user.target
