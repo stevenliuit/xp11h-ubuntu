@@ -56,6 +56,11 @@ if [ -x "$DHCPD" ]; then
   cp "$DHCPD" "$T/bin/xp11h-udhcpd"
   chmod 755 "$T/bin/xp11h-udhcpd"
 fi
+# off-mode charging helper (boot_reason=1, see scripts/xp11h-charger.c)
+if [ -f "$HERE/xp11h-charger.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null; then
+  aarch64-linux-gnu-gcc -O2 -static -o "$T/bin/xp11h-charger" "$HERE/xp11h-charger.c"
+  chmod 755 "$T/bin/xp11h-charger"
+fi
 for a in sh ls cat echo mount umount sleep reboot poweroff dmesg free \
          grep head tail sed awk mkdir mknod date uname dd hexdump \
          ifconfig route telnetd ps kill ln chmod switch_root find \
@@ -108,6 +113,37 @@ dump_log() {
   dd if=/tmp/dmesg.txt of=/dev/mmcblk0p4 bs=4096 2>/dev/null
   sync
 }
+
+# Off-mode charging: the MT6771 boot chain boots the kernel with
+# boot_reason=1 when a charger/USB cable is attached while the tablet is
+# powered off.  Stock Android stays in its charging UI; without this check the
+# initramfs would switch_root() into Ubuntu 17 s after every shutdown with a
+# charger attached (looks like the tablet turns itself on).  Only do this when
+# a valid Ubuntu rootfs is already installed so the Android->Ubuntu
+# provisioning path is never skipped.  Keep networking off in charger mode
+# (no RNDIS DHCP/gateway on the PC side); scripts/xp11h-charger blanks the
+# display, waits for a 3 s power-key hold to reboot into Ubuntu, and powers
+# off 5 s after the charger is removed.
+ROOTDEV="$ROOTDEV"
+i=0
+while [ ! -b "\$ROOTDEV" ] && [ \$i -lt 60 ]; do sleep 1; i=\$((i + 1)); done
+case " \$(cat /proc/cmdline) " in
+  *" boot_reason=1 "*)
+    mkdir -p /mnt/charger
+    if mount -t ext4 -o ro "\$ROOTDEV" /mnt/charger 2>/dev/null; then
+      if [ -x /mnt/charger/sbin/init ] || [ -L /mnt/charger/sbin/init ]; then
+        umount /mnt/charger
+        echo "=== XP11H-CHARGER-MODE: boot_reason=1 (off-mode charging) ==="
+        dump_log "charger-mode"
+        if [ -x /bin/xp11h-charger ]; then
+          /bin/xp11h-charger
+        fi
+        while true; do sleep 3600; done
+      fi
+      umount /mnt/charger
+    fi
+    ;;
+esac
 
 if [ "$NET" = 1 ]; then
   echo "=== XP11H-NET: RNDIS gadget ==="
