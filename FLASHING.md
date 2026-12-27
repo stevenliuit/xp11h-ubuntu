@@ -8,11 +8,11 @@
 > - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 32 MiB，sha256
 >   `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`（内核 `6.12.114-xp11h-wifi1` #24 / `Image-usb2`，
 >   `patches/0001..0103`；DTB 62953 B 含摄像头 + USB-C TCPC/OTG + MT6358 gauge）→ 刷 `boot`（p29）
-> - `xp11h-rootfs-20261227.img.gz.001 … .026` — 26 个 64 MiB 分卷（最后一个 11,445,392 字节）；合并后
->   **1,689,166,992 字节**，sha256 `16860b35afae17a1493b874ae9b80d398d619cb889b5dd7d8541075e1bf4a03d`；
+> - `xp11h-rootfs-20261227.img.gz` — **不分卷** gzip 单文件，**1,689,166,992 字节**，sha256
+>   `16860b35afae17a1493b874ae9b80d398d619cb889b5dd7d8541075e1bf4a03d`；
 >   解压得到 4528 MiB（4,747,952,128 字节）ext4 镜像，sha256
 >   `a500f245d37a84ac6ad55ef414fcc4e0a6e4764250d8c08ab9a68eb69b19c113` → 刷 `userdata`（p37）
-> - `SHA256SUMS.txt` — 合并镜像、boot 镜像与每个分卷的 sha256
+> - `SHA256SUMS.txt` — rootfs 压缩包与 boot 镜像的 sha256
 > - **隐私清理**：rootfs 由实测系统导出后已清理：Chrome 配置/缓存/Cookies/站点登录态（含 B 站账号）、下载与 Trash、
 >   GVFS/nautilus 最近记录、蓝牙配对、admin/root `.bash_history`、root 调试脚本与测试文件、Android 残留目录；
 >   keyring 已清空（首次使用相机需在系统弹出的权限框点一次“允许”）；`machine-id` 置空首次启动重新生成；
@@ -60,7 +60,7 @@
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |
 |---|---|---|---|---|
 | `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #24，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker/UDMABUF/DMABUF_HEAPS_SYSTEM + i2c-mt65xx 修复，摄像头/USB OTG/gauge DTB）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | 当前设备 `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256 `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`）；上一版 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（`8b1e162a…`）；Release 旧 boot `boot_xp11h_wifi8_docker4.img`（`88cbaf2c…`） |
-| `userdata` | `/dev/mmcblk0p37` | 109 GiB | Ubuntu 26.10 + Phosh rootfs（含摄像头模块/libtuning、Docker、内核模块、admin 账户、xp11h-usb-host/backlight 等；已隐私清理） | `xp11h-rootfs-20261227.img.gz.001 … .026`（64 MiB 分卷，合并解压后即 4528 MiB ext4 镜像） |
+| `userdata` | `/dev/mmcblk0p37` | 109 GiB | Ubuntu 26.10 + Phosh rootfs（含摄像头模块/tuning、Docker、内核模块、admin 账户、xp11h-usb-host/backlight 等；已隐私清理） | `xp11h-rootfs-20261227.img.gz`（单文件 gzip，解压后即 4528 MiB ext4 镜像） |
 
 **不要刷**：`preloader`、`lk`/`lk2`、`tee1`/`tee2`、`nvram`、`md1img`、`seccfg`、`proinfo`、`nvcfg`、`nvdata` 等。
 `nvdata`（p7）里的 `APCFG/APRDEB/{WIFI,WIFI_CUSTOM,BT_Addr}` 原机已有，rootfs 里
@@ -70,29 +70,24 @@
 
 Release 页（最终版）：`https://github.com/stevenliuit/xp11h-ubuntu/releases/tag/v2026.12.27`
 
-发布资产：
+发布资产（**不再分卷**，gzip 单文件 1.57 GiB < GitHub 2 GiB 上限）：
 
 - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 刷到 `boot`（sha256 `a71812e0…94522`）
-- `xp11h-rootfs-20261227.img.gz.001` … `xp11h-rootfs-20261227.img.gz.026` — rootfs 镜像分卷（前 25 个 64 MiB，最后一个 11,445,392 字节）
-- `SHA256SUMS.txt` — 合并后的完整镜像、boot 镜像以及**每个分卷**的 sha256（另有 `RELEASE_NOTES.md` 发行说明）
+- `xp11h-rootfs-20261227.img.gz` — rootfs 镜像单文件（**1,689,166,992 字节**，sha256 `16860b35…4a03d`）
+- `SHA256SUMS.txt` — rootfs 压缩包与 boot 镜像 sha256（另有 `RELEASE_NOTES.md` 发行说明）
 
-把 26 个分卷放到同一目录后合并（**必须按 001→026 顺序**）：
+解压（不需要合并分卷）：
 
 ```sh
 # Linux / WSL
-cat xp11h-rootfs-20261227.img.gz.0* > xp11h-rootfs-20261227.img.gz
-sha256sum -c SHA256SUMS.txt   # 合并后的镜像与每个分卷
+sha256sum -c SHA256SUMS.txt
 gunzip -k xp11h-rootfs-20261227.img.gz   # 得到 xp11h-rootfs-20261227.img
 ```
 
 ```bat
-:: Windows cmd
-copy /b xp11h-rootfs-20261227.img.gz.001+...（依次写到 .026） xp11h-rootfs-20261227.img.gz
-:: 再核对 SHA256SUMS.txt 中 xp11h-rootfs-20261227.img.gz 的 sha256，然后解压（7-Zip 或 gzip）
+:: Windows：核对 SHA256 后直接用 7-Zip 解压 xp11h-rootfs-20261227.img.gz（或 gzip -d）
 ```
 
-合并后的 `xp11h-rootfs-20261227.img.gz` 应为 **1,689,166,992 字节**，
-sha256 `16860b35afae17a1493b874ae9b80d398d619cb889b5dd7d8541075e1bf4a03d`；
 解压得到的 `xp11h-rootfs-20261227.img` 为 **4,747,952,128 字节（4528 MiB）**，ext4 label `xp11h-root`，
 sha256 `a500f245d37a84ac6ad55ef414fcc4e0a6e4764250d8c08ab9a68eb69b19c113`，可直接 `dd` / SP Flash Tool 刷进
 `userdata`（p37；首次开机会自动扩到整个分区）。镜像内 `/lib/modules/6.12.114-xp11h-wifi1/` 预装完整内核模块 + `updates/`（wifi/mpu/cpufreq/accdet/em3071x/camera/xp11h 等）。
