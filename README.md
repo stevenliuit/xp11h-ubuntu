@@ -13,7 +13,7 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 
 | 项目 | 状态 |
 |---|---|
-| 内核 | 6.12.114（mainline + `patches/0001..0096`，`LOCALVERSION=-xp11h-wifi1`） |
+| 内核 | 6.12.114（mainline + `patches/0001..0100`，`LOCALVERSION=-xp11h-wifi1`，当前构建 #23） |
 | 启动 | **单次启动直接 8 核**：boot p29 放 wifi 内核 + 内核直编 DTB（无 mblock）+ initramfs，不再 kexec 两遍启动 |
 | 显示 | 1200×1920 竖屏（Himax HX8279D），原厂 153.333 MHz 时序 = **57.77 Hz**（60 Hz/90 Hz 会花屏/闪烁，面板不支持） |
 | 触摸 | Goodix GT9110（方向已校准） |
@@ -33,7 +33,7 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 | 光感/距离（EM3071x） | ✅ Everlight EM3071x ALS/PS：芯片地址 0x24；mainline i2c1 控制器不认，改用 GPIO81/84 的 i2c-gpio 位操作总线后 IMU+ALS 都正常；新增 IIO 驱动（`patches/0095`、`updates/em3071x/em3071x.ko`），iio-sensor-proxy 报告 `HasAmbientLight=true`（lux）、`HasProximity=true` |
 | 红外护眼发射（IR TX） | 未适配：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo` |
 | 3.5mm 耳机孔 | ✅ 3 段耳机实测：外置 `xp11h_accdet` 模块（MT6358 ACCDET 轮询+去抖+sysfs/input）+ `xp11h-jackd` 自动切换外放/耳机 mixer，插耳机自动出声、拔出自动回外放、冷启动正常；4 段带麦耳机麦克风通路未测 |
-| 前后摄像头 | 未适配：mainline 无 MT6771 camsys/ISP（sensor 为 GC13023） |
+| 前后摄像头 | ✅（画质未调校）：GC8034（2-lane CSI1）+ IMX214（4-lane CSI0）→ `mtk-seninf` → `mtk-camsv` → libcamera 0.7 simple pipeline + CPU 软件 ISP → PipeWire → xdg-desktop-portal Camera → Chrome；`cam -l`/`cam`/`wpctl` 与 Chrome `getUserMedia`（gc8034 640×480@30fps）实测出图；GC8034 寄存器序列与 2-lane 配置取自原厂内核反汇编（`patches/0098`/`0100`）；AWB/AGC 未标定（略偏品红） |
 
 ## 目录
 

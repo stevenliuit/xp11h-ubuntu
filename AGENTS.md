@@ -29,6 +29,13 @@
 - 扬声器：MT6358 LoudSPK → 外置功放，使能 GPIO177（DTS `amp-gpios`，`patches/0096`，DAPM `Speaker Amp` 控制）— 已适配
 - 红外（护眼）：EM3071x ALS/PS 已用 i2c-gpio + IIO 驱动修好；IR TX（`irtx@1100d000` + `irtx_pwm`/GPIO90 + `irtx_ldo`）— 未适配
 - 3.5mm 耳机孔：MT6358 ACCDET 外置模块 `xp11h_accdet` + `xp11h-jackd` 自动换路 — 3 段耳机已适配，4 段带麦未测
+- 摄像头：IMX214（cam0，i2c-gpio GPIO103/104，0x10，4-lane CSI0/SENINF1/CAMSV `1a050510`，1920×1080）与
+  GC8034（cam1，i2c-gpio GPIO105/106，0x37，**2-lane** CSI1/SENINF3/CAMSV `1a051510`，lane mux 0x09，
+  3264×2448，link 720 MHz，原厂寄存器表）→ `mtk-seninf`/`mtk-camsv`/`phy-mtk-mipi-csi-0-5-mt8183`（来自
+  `vpavlin/mt8183-camera`，模块在 `/lib/modules/6.12.114-xp11h-wifi1/updates/camera/` 开机自动加载）→
+  libcamera 0.7.0 simple pipeline + 软件 ISP（`/etc/libcamera/configuration.yaml`，`mode: cpu`）→
+  PipeWire（`libspa-0.2-libcamera`）→ xdg-desktop-portal Camera → Chrome（`google-chrome-root` 带
+  `--enable-features=WebRtcPipeWireCamera`；admin login keyring 空密码由 gnome-keyring drop-in 解锁）
 
 ## 规则
 
@@ -54,7 +61,8 @@
 
 ## 已知缺口（待做）
 
-- 前后摄像头：MT6771 camsys/ISP/CCU 栈 + GC13023 移植（mainline 6.12 缺失）
+- 摄像头画质：AWB 偏品红、gc8034 无 libcamera sensor helper、AGC 约 1s 收敛；仅 8-bit Bayer 输出（12-bit 报错）；
+  gc8034 仅 3264×2448、IMX214 仅 1920×1080 模式（CPU 软件 ISP）；详见 `docs/xp11h-port.md` 8.11
 - 红外护眼发射（IR TX）：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo`
 - 4 段带麦耳机：`headset` 状态已能识别，麦克风通路/线控按键未实测
 - BLE：控制器固件拒绝 LE 扫描（0x12 Command Disallowed），需 MTK 私有初始化序列

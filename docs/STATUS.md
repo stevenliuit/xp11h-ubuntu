@@ -7,7 +7,7 @@
 
 | 子系统 | 状态 | 说明 |
 |---|---|---|
-| 内核 | ✅ | 6.12.114 mainline + `patches/0001..0096`，`LOCALVERSION=-xp11h-wifi1`，当前构建 `#21` |
+| 内核 | ✅ | 6.12.114 mainline + `patches/0001..0100`，`LOCALVERSION=-xp11h-wifi1`，当前构建 `#23`（+UDMABUF/DMABUF_HEAPS_SYSTEM） |
 | 启动 | ✅ | **单次启动直接 8 核**：boot p29 = wifi 内核 + 内核直编 DTB（无 mblock 节点）+ initramfs；`smp: Brought up 1 node, 8 CPUs` @0.023s，无需 kexec 两遍启动 |
 | 显示 | ✅ | Himax HX8279D 1200×1920，原厂 153.333 MHz / 1364×1946 时序 = **57.77 Hz**（DRM 显示 `58 153333 …`），无花屏/闪烁；60 Hz 与 90 Hz 均被面板否决 |
 | 触摸 | ✅ | Goodix GT9110 @ i2c0 0x5d，方向与竖屏匹配 |
@@ -30,7 +30,7 @@
 | 3.5mm 耳机孔 | ✅（3 段耳机实测；4 段带麦未测） | 外置模块 `xp11h_accdet`（MT6358 ACCDET 常开 PWM + 100 ms 轮询 `STATE_RG` + 600 ms 去抖，`/sys/class/input/event*/device/jack_state` 暴露 `none/headphone/headset`，并上报 input `SW_HEADPHONE_INSERT`/`SW_MICROPHONE_INSERT`；`updates/accdet/xp11h_accdet.ko`，`modules-load.d/xp11h-accdet.conf` 开机自动加载）。用户态 `xp11h-jackd` 服务监听状态自动切换 MT6358 mixer：外放（`HPL/HPR Mux=LoudSPK Playback`、`Speaker Switch=on`）/耳机（`Speaker Switch=off`、`HPL/HPR Mux=Audio Playback`、`Headphone Volume=14,14`）。用户实测：自动切到耳机出声、拔出自动回外放出声、冷启动外放正常。4 段带麦耳机的麦克风通路尚未实测 |
 | 光感/距离（EM3071x） | ✅ | Everlight EM3071x ALS/PS 已可用：芯片 7-bit 地址 **0x24**（stock DT 的 0x49 是 8-bit 写地址），ID 寄存器 0x00=0x31。发现 mainline `i2c-mt65xx` 控制器对 0x24/0x49 都 NACK，而同一 GPIO81/84 上改用 `i2c-gpio` 位操作后 MPU-6500 与 EM3071x 都正常（`patches/0094`）。新增 IIO 驱动 `drivers/iio/light/em3071x.c`（`patches/0095`，`CONFIG_EM3071X=m`，模块 `updates/em3071x/em3071x.ko`）：`in_illuminance_raw`（12-bit）+ `in_illuminance_scale=0.7`、`in_proximity_raw`；`iio-sensor-proxy` 实测 `HasAmbientLight=true`、`LightLevelUnit=lux`、`HasProximity=true`（配 udev 规则 `90-xp11h-em3071x.rules` 的 `PROXIMITY_NEAR_LEVEL="100"`） |
 | 红外护眼发射（IR TX） | ❌ | `irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ MT6370 `irtx_ldo` 尚未适配（光感/距离已修好，护眼屏幕色温/IR 发射待做） |
-| 前后摄像头 | ❌ | 未适配：mainline 6.12 没有 MT6771 的 camsys/ISP 驱动；vendor 相机库显示 sensor 为 GC13023（`libCamera_gc13023mipiraw_*`），移植量很大 |
+| 前后摄像头 | ✅（画质未调校） | **GC8034（cam1，libcamera 第 1 台）+ IMX214（cam0，第 2 台）** 均已出图：sensor → MIPI PHY（`phy-mtk-mipi-csi-0-5-mt8183`）→ `mtk-seninf` → `mtk-camsv` → `/dev/videoN`（8-bit Bayer，cam0 1920×1080 / cam1 3264×2448，0 错误），模块在 `updates/camera/` 开机自动加载。GC8034 从原厂内核反汇编出真实配置：**2-lane MIPI**（lane mux 0x09）、24 MHz MCLK、link 720 MHz / pixel 288 MHz、27 fps；驱动换成原厂 open+fullsize 寄存器表（`patches/0098`）。libcamera 0.7.0 simple pipeline + 软件 ISP（`/etc/libcamera/configuration.yaml`，mode cpu）识别两台相机，`cam` 可抓 RGB888；`libspa-0.2-libcamera` 让 PipeWire 暴露 gc8034/imx214 两个 Video/Source；Chrome 159 经 xdg-desktop-portal Camera → PipeWire `getUserMedia` 实测 gc8034 640×480@30fps 出帧（需 `--enable-features=WebRtcPipeWireCamera`，已写入 `google-chrome-root`；keyring 用 admin drop-in 空密码 `--unlock` 解决授权弹窗）。AWB/AGC 未标定（略偏品红），详见 `docs/xp11h-port.md` 8.11 |
 | Modem/通话 | — | 未纳入范围 |
 | FM | — | 无 mainline 驱动 |
 
@@ -38,8 +38,8 @@
 
 ```
 上电
- └─ LK 启动 boot 分区（p29）：boot_xp11h_wifi8_docker4_amp177.img（sha256 15786232…ee454）
-     ├─ Image-docker4（6.12.114-xp11h-wifi1，#21，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED 全部内建或随 rootfs 模块）
+ └─ LK 启动 boot 分区（p29）：boot_xp11h_wifi8_docker4_amp177_cam3.img（sha256 8b1e162a…59580）
+     ├─ Image-cam3（6.12.114-xp11h-wifi1，#23，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED/UDMABUF+DMABUF_HEAPS_SYSTEM 内建，其余随 rootfs 模块）
      ├─ mt6771-seewo-xp11h.dtb（内核直接编译，带 lk-compat，不含 mblock-* 节点；传感器走 i2c-gpio-1（0094），声卡带 amp-gpios GPIO177（0096））
      ├─ initramfs（RNDIS 网络 + 首启扩容）
      └─ cmdline: ... maxcpus=8 regulator_ignore_unused ramoops.mem_size=0 ramoops.console_size=0
@@ -51,6 +51,9 @@
              ├─ xp11h-jackd.service（按耳机插拔状态自动切换外放/耳机 mixer）
              ├─ iio-sensor-proxy.service（MPU-6500 轮询 + Phosh 旋转 + EM3071x 光感/距离；xp11h-accel.service disabled）
              ├─ systemd-timesyncd.service（After dbus.socket 启动失败时按 3s 重试，最终 active）
+             ├─ 摄像头模块 updates/camera/{mtk-seninf,mtk-camsv,phy-mtk-mipi-csi-0-5-mt8183,gc8034,imx214}.ko（depmod 后 udev 按 modalias 自动加载）
+             ├─ WirePlumber libcamera monitor + libspa-0.2-libcamera → Video/Source: gc8034、imx214
+             ├─ admin 用户单元 gnome-keyring-daemon.service 的 drop-in（空密码 --unlock，供 xdg-permission-store 存相机授权）
              ├─ accounts-daemon.service（After systemd-logind，避免 /run/systemd/seats 竞态）
              ├─ docker.service（dockerd，docker0 172.17.0.1/16）
              ├─ bluetooth.service
@@ -84,7 +87,9 @@ vendor 的 `wlan_drv_gen3.ko` / `wmt_drv.ko` / `t1100_bt.ko` 是预编译模块�
 - 时区/NTP：`/etc/localtime → Asia/Shanghai`；`/etc/systemd/timesyncd.conf.d/10-xp11h.conf`
   指定 `ntp.aliyun.com ntp.tencent.com cn.pool.ntp.org`；`systemd-timesyncd` drop-in 改为 `RestartSec=3`。
 - Chrome：`/usr/local/bin/google-chrome-root` 包装脚本（root 加 `--no-sandbox --test-type --password-store=basic`，
-  非 root 只加 `--password-store=basic`），desktop 文件 Exec 指向它；`/root/.local/share/keyrings` 已删，无“需要认证”弹窗/警告条。
+  非 root 只加 `--password-store=basic`；两者都加 `--enable-features=WebRtcPipeWireCamera` 以启用摄像头），desktop 文件 Exec 指向它；`/root/.local/share/keyrings` 已删，无“需要认证”弹窗/警告条。
+- 相机授权：admin 的 login keyring 为空密码，由 `~/.config/systemd/user/gnome-keyring-daemon.service.d/unlock.conf` 在登录时静默解锁；
+  xdg-permission-store 中 google-chrome 的 camera 权限为 `yes`（新 rootfs 首次用相机时弹出的授权框点允许即可）。
 - 旋转：`/etc/udev/rules.d/90-xp11h-accel-mount.rules` 设置 `ACCEL_MOUNT_MATRIX="0, 1, 0; -1, 0, 0; 0, 0, 1"`。
 - 重复应用以上设置：`/usr/local/sbin/xp11h-provision-admin`（幂等）。
 
@@ -106,6 +111,10 @@ vendor 的 `wlan_drv_gen3.ko` / `wmt_drv.ko` / `t1100_bt.ko` 是预编译模块�
 | 0094 | DTS：i2c6 pinmux(GPIO11/12 func3)+400 kHz；i2c1 关闭、GPIO81/84 改 i2c-gpio-1 位操作总线承载 MPU-6500 + EM3071x(0x24)；MT6370 flashlight 节点（`white:flash`） |
 | 0095 | iio: light: Everlight EM3071x ALS/PS 驱动（IIO_LIGHT + IIO_PROXIMITY，`CONFIG_EM3071X=m`） |
 | 0096 | DTS：声卡节点加 `amp-gpios = <&pio 177 GPIO_ACTIVE_HIGH>`，由 DAPM Speaker Amp widget 控制外置功放使能 GPIO177 |
+| 0097 | media: v4l2-subdev：`v4l2_subdev_enable_streams_api = true`（libcamera 需要 subdev streams/routing uAPI） |
+| 0098 | media: i2c：GC8034 驱动（原厂 open+fullsize 寄存器表、2-lane、720 MHz/288 MHz、VBLANK/HBLANK/增益/曝光控制） |
+| 0099 | media: i2c：IMX214 加 VBLANK/HBLANK/ANALOGUE_GAIN 控制项，只保留 1920×1080 模式 |
+| 0100 | DTS：两路摄像头（IMX214 4-lane CSI0 + GC8034 2-lane CSI1 lane mux 0x09）、mipi_csi0/1 PHY、seninf 端口/路由、两个 camsv |
 
 （0001–0082 为原 T1100 项目的补丁，同 SoC 通用基础设施。）
 
@@ -113,7 +122,7 @@ vendor 的 `wlan_drv_gen3.ko` / `wmt_drv.ko` / `t1100_bt.ko` 是预编译模块�
 
 1. 红外护眼发射（IR TX）：光感/距离（EM3071x ALS/PS）已修好并接入 iio-sensor-proxy；但 `irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo` 的 IR LED 发射尚未适配（屏幕色温/护眼 IR 部分待做）。
 2. 4 段带麦耳机的麦克风通路未实测（当前只有 3 段耳机；驱动可识别 `headset` 状态，但 headset mic 的 PGA/ADC 路由尚未验证）；耳机按键/线控未做。
-3. 前后摄像头：mainline 无 MT6771 camsys/ISP，sensor 为 GC13023，需要移植整条 camsys/ISP/CCU 栈，工作量最大。
+3. 摄像头画质未调校：AWB 略偏品红（未做标定/tuning yaml），gc8034 缺 libcamera camera sensor helper（gain 步进按线性处理），AGC 约 1 秒收敛；gc8034 只有 3264×2448 全尺寸模式（输出 640×480 时 CPU 软件 ISP 仍按全尺寸处理），IMX214 只保留 1920×1080；CAMSV 12-bit 格式（RG12）报 IMGO 错，只用 8-bit Bayer；浏览器默认选中 gc8034，imx214 在 `cam`/`wpctl` 中可用。
 4. BLE 扫描：控制器拒绝 LE 扫描（需 MTK 私有初始化）。
 5. RT5509 i2c6 0x34 仍无 ACK（不影响扬声器：外放实际走 MT6358 LoudSPK + 外置功放 GPIO177）。
-6. 新一轮 rootfs 镜像（含 em3071x.ko/i2c-gpio、accdet、jackd、单 sink 清理和 `alsa-utils`）尚未替换 Release 的 55882348 镜像；当前 p29 新 boot（`15786232…`，amp177 DTB）需要配合含上述改动的新 rootfs，Release 旧 boot/rootfs 配对仍可用（无 EM3071x/ACCDET/jackd）。
+6. 新一轮 rootfs 镜像（含 em3071x.ko/i2c-gpio、accdet、jackd、单 sink 清理、`alsa-utils`，以及摄像头模块 `updates/camera/`、libcamera 0.7 套件与配置、keyring drop-in、Chrome 包装更新）尚未重建上传 Release；当前 p29 为 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（`8b1e162a…`，内核 #23 + 摄像头 DTB），需要配合含上述改动的新 rootfs；Release `v2026.12.26` 的旧 boot/rootfs 配对仍可用（无相机/EM3071x/ACCDET/jackd）。

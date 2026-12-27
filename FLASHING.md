@@ -6,7 +6,13 @@
 > **2026-12-27 更新**：仓库已加入 EM3071x 光感/距离驱动（`patches/0095`）与传感器 `i2c-gpio` 总线（`patches/0094`）、
 > 外置功放使能 GPIO177（`patches/0096`）、MT6358 ACCDET 耳机检测模块 `xp11h_accdet`、自动换路服务 `xp11h-jackd`，
 > 并清理了 PipeWire 双 sink（仅保留自定义 sink/source；rootfs 包补 `alsa-utils`）。
-> 当前设备 boot p29 为 `boot_xp11h_wifi8_docker4_amp177.img`（sha256 `157862323a5a46cb90b55b6fe95230ca2d92119fea0769451657ade1dbcee454`，
+> **2026-12-27 下午补充**：摄像头已打通（GC8034 2-lane + IMX214 4-lane → `mtk-seninf`/`mtk-camsv` → libcamera 0.7
+> 软件 ISP → PipeWire → Chrome）。当前设备 boot p29 为 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（sha256
+> `8b1e162aac1adbd213a04f059806b5228af07f318a80d0b265b6276f1ad59580`，内核 #23 = `Image-cam3` 加 `UDMABUF`/`DMABUF_HEAPS_SYSTEM`，
+> 摄像头 DTB），对应 rootfs 需含 `updates/camera/`、libcamera 套件与 `/etc/libcamera/configuration.yaml`、
+> admin 的 keyring drop-in、更新后的 `/usr/local/bin/google-chrome-root`。
+>
+> 上一版 boot p29 为 `boot_xp11h_wifi8_docker4_amp177.img`（sha256 `157862323a5a46cb90b55b6fe95230ca2d92119fea0769451657ade1dbcee454`，
 > 在 `81bac3…` EM3071x DTB 基础上加 `amp-gpios`），对应 rootfs 内含 `updates/em3071x/`、`updates/accdet/`、
 > `etc/modules-load.d/xp11h-accdet.conf`、`xp11h-jackd`、`etc/wireplumber/wireplumber.conf.d/51-disable-alsa-card.conf` 等。
 > 本页 Release 资产（boot `88cbaf2c…` + rootfs `55882348…`）仍是配套的上一版（无 EM3071x/ACCDET/GPIO177 功放/单 sink 清理，其余功能相同）；
@@ -17,7 +23,7 @@
 
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |
 |---|---|---|---|---|
-| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #21，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker 支持）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | `boot_xp11h_wifi8_docker4.img`（sha256 `88cbaf2cbd09a0243f2c8e5ff2042c1ab4ffecc4ecb9fa6d9be9f086615b5989`） |
+| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #23，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker/UDMABUF/DMABUF_HEAPS_SYSTEM，摄像头 DTB）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | 当前设备 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（sha256 `8b1e162aac1adbd213a04f059806b5228af07f318a80d0b265b6276f1ad59580`）；Release 旧 boot `boot_xp11h_wifi8_docker4.img`（`88cbaf2c…`） |
 | `userdata` | `/dev/mmcblk0p37` | 109 GiB | Ubuntu 26.10 + Phosh rootfs（含 Docker、内核模块、admin 账户等） | `xp11h-rootfs-20261226.img.gz.001 … .26`（64 MiB 分卷，合并解压后即原始 ext4 镜像） |
 
 **不要刷**：`preloader`、`lk`/`lk2`、`tee1`/`tee2`、`nvram`、`md1img`、`seccfg`、`proinfo`、`nvcfg`、`nvdata` 等。
@@ -85,7 +91,7 @@ sync && reboot
 
 ## 启动流程（刷完后的表现）
 
-1. LK 直接启动 `boot` 分区里的 **wifi 内核**（`Image-docker4`，8 核，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED 支持全部就绪）+
+1. LK 直接启动 `boot` 分区里的 **wifi 内核**（`Image-cam3`，8 核，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED/UDMABUF+DMABUF_HEAPS_SYSTEM 支持全部就绪）+
    内核直编 DTB（`mt6771-seewo-xp11h.dtb`，带 lk-compat，**不含 `mblock-*` 节点**）+ initramfs；
    cmdline 末尾 `maxcpus=8 regulator_ignore_unused ramoops.mem_size=0 ramoops.console_size=0`
    （中和 LK 自带 ramoops，避免关机时 WMT pstore 写入 Oops 卡死）。
@@ -115,15 +121,17 @@ sync && reboot
   `docker run --rm ...` 可用；仅支持单机 bridge 网络，**未开启 VXLAN/IPVLAN**（会改变 `struct net_device` 布局破坏预编译 Wi‑Fi 模块，见 `docs/STATUS.md` ABI 约束）。
 - 旋转：MPU-6500 方向矩阵由 `/etc/udev/rules.d/90-xp11h-accel-mount.rules` 设置（`0, 1, 0; -1, 0, 0; 0, 0, 1`），Phosh 自动旋转/锁定正常。
 - 首启自动扩容：`xp11h-grow-root.service` 把 ext4 扩到整个 userdata 分区。
+- 摄像头：Chrome/桌面图标启动的 `/usr/local/bin/google-chrome-root` 已带 `--enable-features=WebRtcPipeWireCamera`，网页调用摄像头时走
+  xdg-desktop-portal Camera → PipeWire（libcamera 软件 ISP）。首次使用会弹系统授权框，点“允许”即可（授权记录在 admin 的空密码
+  login keyring 里，由 `~/.config/systemd/user/gnome-keyring-daemon.service.d/unlock.conf` 开机静默解锁）。命令行验证：
+  `cam -l` 应列出 `gc8034` 与 `imx214`；`wpctl status` 的 Video/Sources 应有这两个设备。
 - 若要重放系统设置（账户、自动登录、时区、NTP、息屏、字体、输入源、旋转矩阵、禁用 accel 服务）：
   `sudo /usr/local/sbin/xp11h-provision-admin`（幂等）。
 
 ## 已知缺口（未适配）
 
-- 手电筒：系统侧 `white:flash` 已就绪，物理发光待目视确认。
-- 护眼 EM3071x（IR 光感/距离传感器）：stock 内核能探测，mainline i2c1 0x49 无 ACK；DT 节点已加（`patches/0094`），尚无 mainline 驱动；IR TX（irtx_pwm）也未做。
+- 护眼 IR TX（`irtx@1100d000` + `irtx_pwm`/GPIO90 + `irtx_ldo`）：未适配（EM3071x 光感/距离已修好，见 `docs/STATUS.md`）。
 - 3.5mm 耳机孔：3 段耳机已可用（`xp11h_accdet` + `xp11h-jackd` 自动切外放/耳机，用户实测出声）；4 段带麦耳机麦克风通路未测，线控按键未做。
-- 前后摄像头：均未适配（mainline 6.12 没有 MT6771 的 camsys/ISP 驱动；vendor 相机库显示 GC13023）。
 - BLE：控制器固件拒绝 LE 扫描（`0x12 Command Disallowed`），纯 BLE 遥控器搜不到；经典蓝牙与工厂 BD 地址正常。
 - RT5509 i2c6 0x34 仍无 ACK；扬声器实际由 MT6358 LoudSPK + 外置功放（使能 GPIO177，已由 DAPM `Speaker Amp` 经 `amp-gpios` 控制）驱动，RT5509 非必需。
 - Docker overlay(VXLAN)/ipvlan 网络：为保 vendor Wi‑Fi 模块 ABI 未开启（单机 bridge 正常）。

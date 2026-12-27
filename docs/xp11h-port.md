@@ -748,3 +748,96 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
   jackd、单 sink 配置与 `alsa-utils`，但尚未重新打包上传 Release。
 - Release `v2026.12.26` 仍是旧配对：boot `88cbaf2c…` + rootfs `55882348…`（不含 EM3071x/ACCDET/GPIO177 功放/单 sink 清理）。
 - 下一步：前后摄像头（MT6771 camsys/ISP/CCU + GC13023 移植评估），以及 IR 护眼发射（irtx_pwm + irtx_ldo）。
+
+### 8.11 2026-12-27 下午：前后摄像头打通（IMX214 + GC8034 → libcamera 软件 ISP → PipeWire → Chrome）
+
+**路线**：不走 MT6771 的 SCP/硬件 ISP（vendor camsys/ISP 栈在 mainline 6.12 缺失），改用
+sensor → MIPI D-PHY（`phy-mtk-mipi-csi-0-5-mt8183`）→ `mtk-seninf`（MT8183 版 mainline 驱动）→
+`mtk-camsv`（CAMSV 抓帧到 `/dev/videoN`）→ libcamera 0.7.0 simple pipeline + 软件 ISP（CPU debayer）→
+PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal → Chrome。
+
+**硬件与总线**
+- mainline `i2c-mt65xx` 在 MT6771 上不可用，两路摄像头 I2C 同样用 i2c-gpio 位操作：
+  cam0 = GPIO103(SCL)/104(SDA)，cam1 = GPIO105(SCL)/106(SDA)，`delay-us=5`。
+- cam0：Sony IMX214（7-bit 0x10，16-bit 寄存器地址，I2C 14=13-0010），4-lane MIPI → CSI0/SENINF1/CAMSV `1a050510`；
+  MCLK = GPIO99 func1（CAMTG 24 MHz），enable = GPIO101；供电 vcama2(2.9V)/vcamd(1.2V)/vcamio(1.8V)。
+- cam1：GalaxyCore GC8034（7-bit 0x37，8-bit 寄存器地址，I2C 14=14-0037），**2-lane** MIPI → CSI1/SENINF3/CAMSV `1a051510`；
+  MCLK = GPIO100 func1（CAMTG2 24 MHz），reset = GPIO102，powerdown = GPIO98；供电 vcama1/vcamd/vcamio。
+- `mtk-seninf`（MT8183 版，来自 `vpavlin/mt8183-camera`）把输入端口 0/1 映到 SENINF1/3，输出端口 4/5 经
+  CAM MUX（CAM2→`1a050510`，CAM3→`1a051510`）接到两个 CAMSV；DTS 见 `patches/0100`。
+
+**cam0（IMX214）**：`media-ctl -e "1a050510.camsv video stream"` 设好格式后，视频节点 `pixelformat=RGGB`
+（8-bit，CAMSV IMGO 输出）即可抓 1920×1080：3 帧 6,220,800 B、`frames 3 errors 0`。IMX214 用 mainline 驱动
+（4-lane，link 600 MHz，MCLK 24 MHz）。
+
+**cam1（GC8034）根因与修复（2-lane + 原厂寄存器序列）**
+- 症状：I2C 可读写、`0x3f=0xd0` 已进 stream、供电/时钟/GPIO 正常，但 CAMSV1 无中断无帧；seninf3 的
+  MIPI lane mux（0xC9 = krane 4-lane 配置）与 CSI2_CTL（4 lane）已按 cam0 写法使能，CSI2 状态寄存器显示
+  lane 同步状态与 cam0 不同。
+- 定位手段：`/dev/mem` 直接改 seninf3 `CSI2_CTL`（0x1a042a00）和 `SENINF_TOP_PHY_SENINF_CTL_CSI1`
+  （0x1a040020，CK_SEL_1），配合 `lane_mux_override` 扫描 2-lane 组合：只有 clk=2、lane mux=0x09
+  （lane0→PHY lane1，lane1→PHY lane2）时 CAMSV1 出现 CSI2 错误中断，说明该相机物理上就是 2 条数据 lane。
+- 真正的配置来自**原厂内核**：`stock-vmlinux.elf` 的 `GC8034MIPI_RAW_SensorInit` 指向 `open()` /
+  `fullsize_setting()`，里面是展开的 259 条 `iWriteRegI2C`（0x6e = 7-bit 0x37），反汇编解析出完整的原厂
+  初始化序列和模式序列；`get_info()` 给出 `SensorClockFreq=24` MHz、`SensorMIPILaneNumber=SENSOR_MIPI_2_LANE`。
+  原厂 full-size 模式用 2-lane MIPI：PLL f4=0x90/f5=0x3d/f8=0x59/fa=0x3c（**link 720 MHz，pixel rate 288 MHz**），
+  HTS 4272（0x05/0x06=0x0216×8），VTS 2500（vblank 52，0x07/0x08=0x0010），窗口 3284×2464 + crop → 3264×2448，
+  `0x3f=0x91` 开流；实测帧间隔 37.08 ms（26.97 fps），与 4272×2500×26.97 ≈ 288 MHz 完全吻合。
+- 修复：`gc8034.c` 驱动换成原厂 `open` + `fullsize` 两张表（`patches/0098`），`GC8034_DATA_LANES=2`、
+  720 MHz/288 MHz、VBLANK 默认 52；DTS 改为 gc8034 endpoint `data-lanes=<1 2>`、seninf port@1
+  `clock-lanes=<2>; data-lanes=<1 3>`（→ lane mux 0x09，2 lane）；4-lane 配置废弃。
+- 实测（新 boot + 新驱动，无需任何 poke）：cam1 3264×2448 RGGB 3 帧 23,970,816 B、`frames 4 errors 0`；
+  cam0 1920×1080 3 帧 6,220,800 B、`errors 0`。
+
+**内核**（`patches/0097..0100` + `configs/xp11h.fragment`）
+- `0097`：`v4l2_subdev_enable_streams_api = true`（重建 videodev.ko，libcamera 需要 subdev streams/routing uAPI）。
+- `0098`：GC8034 驱动（新文件 + Kconfig/Makefile，`CONFIG_VIDEO_GC8034=m`）。
+- `0099`：IMX214 加 VBLANK/HBLANK/ANALOGUE_GAIN 控制项（libcamera legacy CameraSensor 必需），只保留 1920×1080
+  模式（simple pipeline 总是选最大模式，CPU 软件 ISP 扛不住 4096×2304）。
+- `0100`：DTS 摄像头节点（两路 i2c-gpio、sensor、mipi_csi0/1 PHY、seninf 端口/路由、两个 camsv）。
+- `xp11h.fragment`：`CONFIG_UDMABUF=y`、`CONFIG_DMABUF_HEAPS=y`、`CONFIG_DMABUF_HEAPS_SYSTEM=y`；
+  **故意不开 `DMABUF_HEAPS_CMA`**：该机 CMA 只有 32 MiB，libcamera 会优先选 `/dev/dma_heap/reserved`，
+  全分辨率帧（3260×2448 RGB888 ≈ 24 MB/帧）第二帧就分配失败（`dma-heap allocation failure for frame-1`）。
+- 内核 `#23`：`6.12.114-xp11h-wifi1 #23 SMP PREEMPT Sun Dec 27 12:04:02 CST 2026`，boot p29 =
+  `boot_xp11h_wifi8_docker4_amp177_cam3.img`（sha256 `8b1e162aac1adbd213a04f059806b5228af07f318a80d0b265b6276f1ad59580`，
+  Image-cam3 `a9a542dd9f2671eca1f7d6de0e165126f2be33539ff287d847394abafa1fe2da` 50700800 B，DTB 60625 B，initramfs 1328972 B）。
+- 模块树 `/lib/modules/6.12.114-xp11h-wifi1/updates/camera/`（已同步进 `rootfs-overlay`，`depmod -a` 后开机自动加载）：
+  `mtk-seninf.ko`、`mtk-camsv.ko`、`phy-mtk-mipi-csi-0-5-mt8183.ko`（来自 `vpavlin/mt8183-camera` 的外部模块）、
+  `drivers/media/i2c/{gc8034,imx214}.ko`、`drivers/media/v4l2-core/{videodev,v4l2-cci,v4l2-fwnode,v4l2-async,v4l2-dv-timings}.ko`、
+  `drivers/media/mc/mc.ko`、`drivers/media/common/videobuf2/*.ko`（patched videodev.ko 覆盖内核树版本，
+  开机 `lsmod` 可见 gc8034/imx214/mtk_seninf/mtk_camsv 自动加载）。
+
+**用户态（libcamera 0.7.0 + 软件 ISP + PipeWire + Chrome）**
+- 安装 `libcamera-tools libcamera-ipa libcamera-v4l2 libspa-0.2-libcamera`（+ 已有 `v4l-utils`）。
+- `/etc/libcamera/configuration.yaml`：simple pipeline 对 `driver: mtk-seninf` 打开 `software_isp: true`，
+  `software_isp: mode: cpu`（GPU debayer 按 256 字节对齐输出行，浏览器里画面会歪）。
+- `cam -l`：`1: gc8034 (/base/i2c-gpio-cam1/camera@37)`、`2: imx214 (/base/i2c-gpio-cam0/camera@10)`；
+  imx214 补上控制项后被 libcamera 接受，两台相机都列出。
+- `cam` 抓帧实测：gc8034 1280×960 RGB888 27 fps；3260×2448 RGB888 可出帧（CPU 软件 ISP 受限，约 9–27 fps）；
+  imx214 1920×1080 RGB888 27 fps（30 帧）。AGC 约 1 秒收敛（30–40 帧后亮度稳定），AWB 未标定、略偏品红；
+  gc8034 没有 libcamera camera sensor helper（gain 步进按线性处理），画质“可用但未调校”。
+- PipeWire/WirePlumber：装 `libspa-0.2-libcamera` 后自动出现 libcamera Video/Device 与两个 Video/Source
+  （`libcamera_input._base_i2c-gpio-cam1_camera_37` = gc8034、`..._cam0_camera_10` = imx214），无需额外配置；
+  `wpctl status` 的 Video/Sources 列出 gc8034（58）与 imx214（60），默认 source 为 gc8034。
+- Chrome 159：`getUserMedia` 走 xdg-desktop-portal Camera portal → PipeWire 摄像头；Chrome 159 默认不开
+  `WebRtcPipeWireCamera`（不加参数时 `enumerateDevices` 为空、`NotFoundError`），已把
+  `--enable-features=WebRtcPipeWireCamera` 写进 `/usr/local/bin/google-chrome-root` 包装脚本。
+- **keyring 坑**：Camera portal 的权限记录在 xdg-permission-store（libsecret → gnome-keyring 的 `login` 集合）。
+  SDDM 自动登录没有 PAM 密码 → login keyring 未解锁/不存在，首次授权时 gnome-keyring 弹出
+  “选择新密钥环的密码 / 需要认证”模态框并把 Chrome 的 portal 请求卡住或拒绝（日志 `Collection login doesn't exist`）。
+  修复：① 空密码创建 login 密钥环（`printf '\n' | gnome-keyring-daemon --unlock`）；
+  ② `rootfs-overlay/home/admin/.config/systemd/user/gnome-keyring-daemon.service.d/unlock.conf` 覆盖
+  `gnome-keyring-daemon.service` 的 ExecStart，会话启动后用空密码 `--unlock` 静默解锁（密钥环不存在时会自动创建）；
+  ③ 给 Chrome 授权一次：`PermissionStore.SetPermission devices true camera google-chrome "['yes']"`
+  （或在弹出的授权框点允许）。
+- 实测（重启后无人工干预）：keyring 服务带 `--unlock` 运行；`wpctl status` Video/Sources = gc8034 / imx214；
+  通过 `google-chrome-root` 打开本地 getUserMedia 测试页，返回 `gc8034` 640×480@30fps，连续抓到 120 帧并回传 PNG
+  （室内实景，亮度/颜色正常，mean ≈ (130,120,130)）。
+
+**已知限制 / 后续**
+- 画质未调校（AWB 略偏品红；gc8034 缺 libcamera sensor helper 与 tuning yaml；AGC 收敛前几帧偏暗）。
+- gc8034 只有 3264×2448 全尺寸模式，libcamera simple pipeline 即使输出 640×480 也按 3264×2448 做 CPU 软件 ISP，负载高。
+- IMX214 只保留 1920×1080 模式（4096×2304 在 simple pipeline + CPU ISP 下不现实）。
+- CAMSV 的 12-bit 格式（RG12）会报 IMGO 错误，目前只用 8-bit Bayer 输出（libcamera 软件 ISP 可消费）。
+- Chrome 默认第一台相机是 gc8034（libcamera 索引 1）；imx214 在 `cam`/`wpctl` 可见并可抓帧，浏览器里选第二台未单独验证。
+- 新 rootfs 镜像（含相机模块、libcamera 配置、keyring drop-in、Chrome 包装更新及前面全部音频/光感改动）尚未重建上传 Release。
