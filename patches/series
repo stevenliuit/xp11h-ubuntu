@@ -95,3 +95,4 @@
 0100-arm64-dts-mediatek-xp11h-add-IMX214-GC8034-SENINF-CAMSV.patch
 0101-i2c-mt65xx-only-use-the-controller-own-vbus-supply.patch
 0102-arm64-dts-mediatek-xp11h-enable-USB-OTG-host-and-MT6370-TCPC.patch
+0103-arm64-dts-mediatek-xp11h-add-MT6358-fuel-gauge-with-stock-battery-profile.patch
