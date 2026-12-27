@@ -964,14 +964,16 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
   `mt6370-battery` 的 capacity/voltage_now/current_now/status 改由 gauge 提供。
   仍是 OCV 估算（无库仑计），但不再因插拔充电器瞬间大幅跳变；待用户日常放电观察确认。
 
-**当前 boot（p29）**
+**当前 boot（p29，rev3 最终版）**
 - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
-  `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`；
-  内核 `Image-usb2`（`#24 SMP PREEMPT Sun Dec 27 15:05:50 CST 2026`，sha256
-  `71137a017bfb98864eea58129f85384db600ebdce7c566cea97d11dff21ca894`，50700800 B，在 #23 基础上只改
-  `i2c-mt65xx.c`）；DTB 62953 B（摄像头 + USB OTG/TCPC + gauge）；initramfs 1328972 B。
+  `46aaf65bd9cc7877b3777264fedb1228c8a26d4caab46780a21f4ccbeb9da049`；
+  内核 `Image-usb2`（`#27 SMP PREEMPT Sun Dec 27 22:11:39 CST 2026`，sha256
+  `9c92cddcbea3e57638cf2c5ef5c15dbc95d3c938ddc015062ffb64b0e318a0e8`，50700800 B，在 #24 基础上增加
+  `patches/0104` fbcon 补丁，其余同 #24）；DTB 62953 B（摄像头 + USB OTG/TCPC + gauge）；initramfs 1,937,985 B
+  （含原厂 `logo.bin` 充电图标）。
+  cmdline `bootopt=64S3,32N2,64N2 panic=10 quiet loglevel=0 systemd.show_status=0 udev.log_level=3 root=/dev/mmcblk0p37 rootwait rw maxcpus=8 regulator_ignore_unused ramoops.mem_size=0 ramoops.console_size=0`。
   备份：`/root/boot-p29-cam3-backup.img`（8b1e162a…）、`/root/boot-p29-usb1-backup.img`（179c6a24…）、
-  `/root/boot-p29-usb2-backup.img`（877be8de…）。
+  `/root/boot-p29-usb2-backup.img`（877be8de…）以及 `/root/boot-p29-charger{,-2..12}-backup.img`。
 
 ### 8.14 2026-12-27 晚：修复「插充电线关机又自动开机」与「重启后亮度变很暗」
 
@@ -999,7 +1001,7 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
   空闲调暗时 `brightness=40` 持续数十秒，`saved` 保持 409 不再被覆盖。
 - 新版 rootfs 镜像已用 `debugfs` 把修复后的 `/usr/local/sbin/xp11h-backlight` 写回 ext4 镜像（其余文件不变）。
 
-**最终包 rev2（v2026.12.27）**
+**最终包 rev2（v2026.12.27，已被 8.15 rev3 取代）**
 - boot：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
   `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`（Image-usb2 #24 + gauge DTB + 新 initramfs）
 - rootfs：`xp11h-rootfs-20261227.img.gz`（单文件不分卷，1,689,157,065 字节，sha256
@@ -1007,3 +1009,109 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
   sha256 `794064c8a2b99e872e4b5f4e0006a4b0921e45d04007166d49a09f973c2248b6`）
 - Phosh 0.58 长按电源键菜单只有 Power Off（+ Suspend），没有 Restart；重启入口在顶部下拉快捷设置/系统菜单
   底部的 `Restart…`（`panel.restart`，会弹 end-session 对话框），或终端 `systemctl reboot`。
+
+### 8.15 2026-12-27 深夜：充电模式 UI/按键修复、开机企鹅与红字、空闲调暗 → 最终 rev3
+
+**充电模式界面与电源键（rev3）**
+- 问题：rev1 充电模式黑屏，长按 3 s 开机体验差；rev2 在 fb0 画横排电池+右侧正极+下方百分比+`CHARGING`，
+  用户反馈“不对称、不符合原有逻辑”，且长按 3 s 不生效、仍要按十几秒再按几秒才进系统；开机出现红字英文。
+- 调试：给 helper 加可选持久日志（仅 `-DXP11H_CHARGER_DEBUG` 时把 4 KiB 环形缓冲写到 expdb 分区
+  `/dev/mmcblk0p4` 偏移 4 MiB；正式版默认关闭，不碰 expdb）。实测读回：
+  `xp11h-charger start` → `fb 1200x1920 bpp=32 stride=4800` → `open_inputs nfds=2` →
+  `ev fd=0 code=116 val=1` → `power press` → `ev fd=0 code=116 val=0` → `power release held=9036` →
+  `reboot RB_AUTOBOOT`。说明 input 设备（`mtk-pmic-keys` 的 `KEY_POWER`=116）正常，helper 也确实收到按键，
+  但旧逻辑只在松手时判定且门槛高，用户实际按了约 9 秒松手才重启；此时已非常接近 MT6358 PMIC 硬件长按复位
+  （DT `power-off-time-sec=<10>`），继续按住跨重启就会被硬件复位，看起来像“长按十几秒再按几秒才进系统”。
+  第二次调试（rev3 中间版）读回 `power release held=297`（<0.8 s 松手，仅亮屏）→ `power press` →
+  `reboot RB_AUTOBOOT on hold`，确认按住计时路径生效并成功重启进 Ubuntu（`boot_reason=0`、亮度恢复 358）。
+- 最终逻辑：`<0.8 s` 松手只亮屏约 8 s；按住 `≥1.8 s` 立即 `reboot(RB_AUTOBOOT)`（不必等松手）；按住
+  `≥0.8 s` 松手也重启。取消防跨 PMIC 10 s 硬复位的长按等待。重启前清空 `/dev/fb0` 并向
+  `/sys/class/vtconsole/vtcon*/bind` 写 0 解绑 fbcon，避免内核 `reboot: Restarting system` 在屏幕闪一行英文。
+- 界面：`draw_charging_screen()` 改为**竖排电池**（顶部正极帽、下方电池主体从底部按电量填充，主体下方百分比
+  文本），整体在 1200×1920 上水平+垂直居中，去掉 `CHARGING` 英文；进入充电模式显示约 10 s 后熄屏。
+- 说明：`loglevel=5` 时充电模式启动阶段 fbcon 仍可能先画企鹅/少量内核消息，随后 helper `memset(fb,0)` 清屏
+  覆盖为充电界面；init 脚本的 stdout/stderr 仍重定向到 `/dev/null`。
+
+**开机 8 个企鹅消失与红字**
+- 企鹅消失原因：rev2 为隐藏充电模式 initramfs 英文加了 `quiet loglevel=0`；`fbcon.c` 在
+  `console_loglevel <= CONSOLE_LOGLEVEL_QUIET (4)` 时不画 logo（`logo_shown = FBCON_LOGO_DONTSHOW`）。
+  改为 `loglevel=5 systemd.show_status=0`：保留 logo（默认 8 个 = `num_online_cpus()`），不打印
+  notice/info 级英文且 systemd 不输出状态/失败红字。
+- 红字根因（journal）：`basic.target: Found ordering cycle: xp11h-grow-root.service/start after basic.target`
+  （unit 同时 `Before=basic.target` 与 `WantedBy=multi-user.target`）；`systemd-timesyncd[289]: Failed to connect
+  to bus: Permission denied` → `Failed to start`（原版 unit `DefaultDependencies=no`、`Before=sysinit.target`，
+  在 `dbus.socket` 之前启动）；`systemd-networkd[370]` 同样在 dbus.socket 前启动失败一次再自动重启成功。
+- 修复：`rootfs-overlay/etc/systemd/system/systemd-timesyncd.service` 完整覆盖（`After=systemd-sysusers.service
+  dbus.socket`、`Before=time-set.target shutdown.target`、`Wants=time-set.target dbus.socket`；drop-in 里的空
+  `Before=` 实测无法清掉主 unit 的 `Before=sysinit.target`，所以用完整覆盖，drop-in 只留 `RestartSec=3`）；
+  `systemd-networkd.service.d/10-xp11h-dbus.conf` 加 `After=dbus.socket` / `Wants=dbus.socket`；
+  `xp11h-grow-root.service` 去掉 `Before=basic.target`（并放入 overlay）。实测重启后 journal 无 ordering cycle、
+  无 `Permission denied`、无 `Failed to start`，`systemctl --failed` 0 个，timesyncd/networkd 首次即 active。
+
+**空闲约 20 秒后亮度又变暗（用户反馈“亮度还原”）**
+- 开机日志显示 `xp11h-backlight: restored 358`，保存值一直 358；但空闲后 `brightness=40`、`IdleHint=no`/`DPMS=On`
+  时 Phosh 的 `idle-dim=true` 会把硬件背光压到 40/1023（熄屏前调暗）。用户观感就是亮度又回去了。
+- 修复：`gsettings set org.gnome.settings-daemon.plugins.power idle-dim false`，`xp11h-provision-admin` 同步改为
+  `false`（系统 dconf `/etc/dconf/db/local.d/00-xp11h` 本来也是 false，但 admin 用户 dconf 里是 true 优先级更高）。
+  实测空闲 80 s 期间 `brightness` 保持 358，约 21 s 后 `IdleHint=yes` → 紧接着 DPMS Off；唤醒仍为 358。
+  最终 rootfs 镜像内 `/home/admin/.config/dconf/user` 已替换为改好 `idle-dim=false` 的设备文件（仅此 1 字节不同）。
+
+**最终包 rev3（v2026.12.27，boot 哈希已由 8.16 更新为 `46aaf65b…da049`）**
+- boot（8.15 中间版）：`f5d962e788473f9c03348542f7e8ee752e4f8e414413a7fc5e5ac5d47c368bc7`（32,554,432 B；Image-usb2 #24 + gauge
+  DTB + initramfs 1,650,437 B）
+- rootfs：`xp11h-rootfs-20261227.img.gz`（单文件不分卷，**1,689,147,208 字节**，sha256
+  `ccaaf6fcdb08287d5723b82b37560bb927bba7e31480a0de758fbfe000615061`；解压后 4,747,952,128 字节 ext4，
+  sha256 `c351e69f0eec6eb961594018f8fb7ff38029dd9f3a87f8d672e735c622b3d55a`）。在 rev2 rootfs 基础上用 debugfs
+  写入：admin dconf `idle-dim=false`、`xp11h-provision-admin`、timesyncd 完整覆盖与 drop-in、networkd drop-in、
+  grow-root unit；`e2fsck -fy` 干净（61,570 inodes，1,028,011/1,159,168 blocks），`gzip -6` 重压。
+- 其余功能（8.13/8.14）不变。
+
+### 8.16 2026-12-27 深夜最终收尾：原厂充电图标、充电模式直接 switch_root、屏幕零日志（rev3 final）
+
+**充电模式只能 reboot 会挂死 → 按原厂做法直接继续启动**
+- 调试日志（expdb）：`boot on hold` / `reboot RB_AUTOBOOT` 后最多记录到 `quiet_reboot: calling reboot`，随后设备
+  卡住，必须长按约 10 s 让 PMIC 硬复位再开机（实测 `boot_reason=0`），说明在这台 DRM/fbdev 的充电模式下
+  `reboot(RB_AUTOBOOT)` 不会完成；无论是否清屏、关屏、写 `/proc/sys/kernel/printk`、解绑 fbcon 都一样。
+  在 Ubuntu 里 `systemctl reboot`/`reboot` 正常（boot_reason=4），唯独充电 initramfs 环境会挂。
+- 原厂 Android/LK 的长按开机也不是重启内核：charger 设置 `sys.boot_from_charger_mode=1` 后 init 停止 charger
+  服务并继续启动系统。照此改成：helper 长按（按住 ≥1.5 s，或按住 ≥0.8 s 松手）清 fb 并 `exit(0)`；
+  `make_xp11h_initramfs.sh` 收到 rc=0 后不再 `while true`，直接落入正常 RNDIS + 挂 rootfs + `switch_root`
+  路径，从同一个内核直接启动 Ubuntu（cmdline 仍带 `boot_reason=1`，系统不关心）。实测 expdb 日志：
+  `power press → release held=258 → power press → boot on hold → boot_system: clear fb, exit(0) for switch_root`，
+  随后 10 余秒进入 Ubuntu（RNDIS/Wi-Fi/服务正常）。
+- 拔充电器 5 s 自动断电实测有效：expdb `charger removed: poweroff` 后设备离线，power 键可正常冷启动（boot_reason=0）。
+
+**充电界面最终版：原厂 logo.bin 第 2 帧（不是自己画的电池/圆环）**
+- 走了一圈：v1 黑屏 → v2 自绘横排电池+`CHARGING` → v3 竖排双色电池 → 尝试 Android charger 的
+  `/system/etc/charger/1200x1920` 圆环/百分比 PNG → 又尝试 `logo.bin` 的 v1 电池填充动画；用户均反馈“和原来不一样”。
+  最终用户贴出原厂界面照片：**绿色闪电电池 + 光斑背景 + 右下角沙漏**——正是 `logo.bin` 的第 2 帧
+  （`get_actual_logo_index(ANIM_V0_BACKGROUND_INDEX=1)`，单 bin +1 → idx 2）；照片里的
+  “device has been unlocked…” 是解锁 bootloader 的 Android 验证警告文字，不属于充电图本身。
+- 从 `android10-gapps完整包/logo.bin` 解出该帧（1920×1200 逻辑横屏），保存为
+  `scripts/charger-assets/lk_charge.png`（145 KB），`scripts/make_charger_assets.py` 在构建 initramfs 时转成
+  raw RGBA 放到 `/usr/share/xp11h-charger/lk_charge.rgba`；`xp11h-charger.c` 以与 Phoc 相同的 panel orientation
+  （DT `rotation=<90>` → Right Side Up，逻辑画面顺时针旋转 90° 写入 1200×1920 的 `/dev/fb0`）整屏绘制，
+  方向与原厂横屏一致。显示约 10 s 后熄屏，短按亮屏约 8 s。正式版 helper 关闭 `XP11H_CHARGER_DEBUG`，不写 expdb。
+- 调试日志工具：`-DXP11H_CHARGER_DEBUG` 时把事件写 `/dev/mmcblk0p4` 偏移 4 MiB（expdb p4，20 MiB；不影响分区表）。
+
+**屏幕彻底无日志（保留 8 个企鹅 logo）**
+- 需求：屏幕上不显示任何日志，包括开机内核/systemd/udev 英文与红字，但保留开机企鹅 logo。
+- 方案：cmdline 改为 `quiet loglevel=0 systemd.show_status=0 udev.log_level=3`（内核/用户态日志全部不打屏）；
+  但 `fbcon.c` 原来在 `console_loglevel <= CONSOLE_LOGLEVEL_QUIET (4)` 时不画 logo，因此增加内核补丁
+  `patches/0104-fbcon-keep-boot-logo-with-quiet-loglevel-0.patch`：删除 `fbcon_init()` 里
+  `if (logo_shown < 0 && console_loglevel <= CONSOLE_LOGLEVEL_QUIET) logo_shown = FBCON_LOGO_DONTSHOW;`
+  两行，让 quiet/loglevel=0 时仍绘制 `num_online_cpus()`=8 个企鹅 logo。
+- 内核重建为 `6.12.114-xp11h-wifi1 #27`（`make LOCALVERSION=` 保持模块 vermagic 无 `+` 后缀），sha256
+  `9c92cddcbea3e57638cf2c5ef5c15dbc95d3c938ddc015062ffb64b0e318a0e8`，50700800 B；DTB 未变。
+  实测正常启动：8 个企鹅、无任何文字/红字，Wi‑Fi/蓝牙模块加载正常（lsmod 3 个）、`systemctl --failed` 0 个、
+  亮度恢复 459；从充电模式长按进系统：清屏后黑屏直接到 Phosh（不重启内核，无日志）。用户确认“说得过去了”。
+
+**最终包 rev3 final（v2026.12.27）**
+- boot：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
+  `46aaf65bd9cc7877b3777264fedb1228c8a26d4caab46780a21f4ccbeb9da049`（33,554,432 B；Image-usb2 #27 + `0104`
+  fbcon 补丁 + gauge DTB + initramfs 1,937,985 B：原厂充电图标 + exit(0) 直接 switch_root）
+- rootfs：`xp11h-rootfs-20261227.img.gz`（单文件不分卷，**1,689,147,208 字节**，sha256
+  `ccaaf6fcdb08287d5723b82b37560bb927bba7e31480a0de758fbfe000615061`；解压后 4,747,952,128 字节 ext4，
+  sha256 `c351e69f0eec6eb961594018f8fb7ff38029dd9f3a87f8d672e735c622b3d55a`），与 8.15 相同（隐私清理 +
+  idle-dim=false + timesyncd/networkd/grow-root 修复）。
+- 其余功能（8.11–8.14）不变。

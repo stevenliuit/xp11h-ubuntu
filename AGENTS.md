@@ -37,12 +37,23 @@
 - 亮度持久化：空闲时 Phosh 把背光压到 40/1023 而 IdleHint 仍可能为 no、DPMS 仍为 On；
   `/usr/local/sbin/xp11h-backlight` watcher 只在 DPMS=On、IdleHint=no、亮度>=60 且稳定 3 次采样后保存到
   `/var/lib/xp11h-backlight/brightness`（忽略 40 暗档），`xp11h-backlight.service` 在 `systemd-backlight`
-  之后恢复（别删；系统自带 `systemd-backlight` 只会在熄屏时保存 40）。
+  之后恢复（别删；系统自带 `systemd-backlight` 只会在熄屏时保存 40）。另将 admin/系统 dconf 的
+  `idle-dim` 设为 `false`（默认空闲 20 s 会把背光压到 40/1023，看起来像亮度被还原；现在保持用户亮度直到
+  120 s DPMS Off）。
 - 关机充电：插着充电线/USB 关机时 MTK LK/PMIC 17 s 后以 `boot_reason=1` 重新启动内核进入充电启动模式；
   `scripts/make_xp11h_initramfs.sh` 生成的 initramfs 在 boot_reason=1 且 rootfs 已有 /sbin/init 时
-  运行静态 `xp11h-charger`（`scripts/xp11h-charger.c`）：不挂 rootfs、不建 RNDIS、关背光/DPMS；
-  长按电源键 3 s 重启进 Ubuntu；拔充电器 5 s 后 poweroff。首次 Android->Ubuntu 部署（rootfs 为
-  `/xp11h-rootfs.img.gz`）不会进充电模式。
+  运行静态 `xp11h-charger`（`scripts/xp11h-charger.c`）：不挂 rootfs、不建 RNDIS；显示原厂 `logo.bin` 第 2 帧
+  （绿色闪电电池+光斑+沙漏，`scripts/charger-assets/lk_charge.png`，1920×1200 逻辑画面旋转 90° 写入
+  1200×1920 面板 fb0，与 Phoc panel orientation 一致），显示约 10 s 后熄屏；短按电源键（<0.8 s 松手）亮屏约 8 s；
+  长按约 1.5 s 或按住 ≥0.8 s 松手即 `exit(0)`，init 继续正常 RNDIS + `switch_root` 直接进 Ubuntu（不要用
+  `reboot()`：这台 DRM/fbdev 从充电模式调 reboot/关屏再 reboot 都会挂死）；拔充电器 5 s 后 poweroff。
+  调试版可用 `-DXP11H_CHARGER_DEBUG` 把事件写到 expdb p4 偏移 4 MiB（正式版关闭，不写 expdb）。首次
+  Android->Ubuntu 部署（rootfs 为 `/xp11h-rootfs.img.gz`）不会进充电模式。
+- 开机屏幕无日志：cmdline `quiet loglevel=0 systemd.show_status=0 udev.log_level=3`；内核 `patches/0104`
+  改 `fbcon.c` 使 quiet/loglevel=0 下仍画 8 个企鹅 logo，但不输出任何内核/systemd/udev 文字日志/红字。
+  rootfs 内 `/etc/systemd/system/systemd-timesyncd.service` 完整覆盖为 `After=dbus.socket`（原版 Before=sysinit
+  会在 dbus 前启动报 `Failed to connect to bus: Permission denied`），`systemd-networkd.service.d/10-xp11h-dbus.conf`
+  同样 `After=dbus.socket`，`xp11h-grow-root.service` 去掉 `Before=basic.target` 顺序环。
 - 助手 `xp11h-usb-host on|off|status` 走 `/sys/class/typec/port0/data_role` 向 tcpm 请求 DR_SWAP；
   `xp11h-usb-perms.service` 让 usb_role 与 typec data_role 对 admin 可写
 - Wi‑Fi/蓝牙：MT6631（CONSYS_6771，wmt_drv + wlan_drv_gen3 + t1100_bt）
@@ -99,9 +110,9 @@
   `mt6370-tcpc.7.auto`）；PD 充电扩展坞拒绝 DR_SWAP（只能充电，hub/SD 不可用）；
   Type-C/USB 网卡未实测（USB 2.0 上限）；ADB gadget（ffs.adb + 交叉编译 adbd）未做
 - 电量计仍为 OCV 估算（无库仑计）；亮度 watcher 依赖 Phosh/logind IdleHint
-- 新 rootfs 镜像（含摄像头模块/tuning/keyring/Chrome 包装、`xp11h-usb-host`/`xp11h-usb-perms`、
-  `xp11h-backlight`/watch 等）尚未重建上传 Release；当前设备 boot p29 =
-  `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（`f0b9bfa1…eb6e6`）
+- 最终发行版 `v2026.12.27`（rev3）资产：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`
+  （`46aaf65b…da049`，内核 #27 + `0104`）与 `xp11h-rootfs-20261227.img.gz`（1,689,147,208 字节，`ccaaf6fc…15061`；
+  解压后 `c351e69f…3d55a`），含原厂充电图标/按键、开机无日志仅企鹅、亮度 `idle-dim=false`、timesyncd/networkd/grow-root 顺序修复
 
 ### 参考源码（同 SoC，OPPO 开源内核）
 
