@@ -1,0 +1,36 @@
+Subject: [PATCH] arm64/dts: mediatek: xp11h - describe the loudspeaker amp enable (GPIO177)
+
+The speaker on the XP11H is driven through an external amplifier whose
+enable is GPIO177 (stock DT pinctrl states extamp_pullhigh /
+extamp_pulllow).  Driving GPIO177 high while playing through the MT6358
+LoudSPK path makes the speaker audible (verified on the device), so pass
+it to the mt6771-mt6358 machine driver as amp-gpios; the driver already
+gates that GPIO with the DAPM Speaker Amp widget.
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -6,13 +6,16 @@
+  * (sound/soc/mediatek/mt6771/mt6771-mt6358.c): playback through DL1/ADDA,
+  * capture through UL1/ADDA.
+  *
+- * The T1100 drives an external amplifier through GPIO159 (amp-gpios); on the
+- * XP11H the speaker amplifier sits in the MT6370 sub-PMIC (I2C 0x34,
+- * "mediatek,speaker_amp"), so there is no enable GPIO to hand over - the
+- * amp-gpios property is simply left out (the driver treats it as optional).
++ * The T1100 drives its external amplifier through GPIO159 (amp-gpios).  On
++ * the XP11H the MT6358 loudspeaker outputs (HPL/HPR in "LoudSPK Playback"
++ * mode) feed an external amplifier whose enable is GPIO177: the stock DT has
++ * the pinctrl states "extamp_pullhigh" / "extamp_pulllow" for it.  Driving
++ * GPIO177 high makes the loudspeaker audible (verified 2026-12-27); the
++ * machine driver toggles it around the Speaker Amp DAPM widget.
+  */
+ &{/} {
+ 	sound {
+ 		compatible = "mediatek,mt6771-mt6358";
++		amp-gpios = <&pio 177 GPIO_ACTIVE_HIGH>;
+ 	};
+ };
+-- 
+2.53.0
+
