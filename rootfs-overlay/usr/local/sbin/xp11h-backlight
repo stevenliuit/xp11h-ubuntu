@@ -9,10 +9,12 @@
 # still the last value that was set while the session was active.
 #
 # So: `watch` polls the backlight and remembers the brightness only while the
-# admin Wayland session reports IdleHint=no (active user, not idle dim/blank)
-# and the value has been stable for a few seconds.  The systemd-backlight@
-# instance is overridden to run `load` on boot and a no-op `save` on shutdown,
-# so the dim value is never written to persistent storage.
+# admin Wayland session reports IdleHint=no, the panel is On (DPMS), the value
+# is above the idle-dim floor (Phosh dims to 40/1023 while IdleHint can still
+# be "no" for the whole dim stage!) and the value has been stable for a few
+# seconds.  Without the floor the watcher alternated between saving 40 (dim)
+# and the user's value (after touch), and a reboot while the dim value was
+# stored came up almost dark.
 #
 # Usage: xp11h-backlight load|save|watch|status
 
@@ -65,7 +67,8 @@ watch() {
 	while :; do
 		b=$(cat "$BL/brightness" 2>/dev/null || true)
 		idle=$(idle_hint)
-		if [ "$idle" = "no" ] && [ -n "$b" ] && [ "$b" -ge 1 ] 2>/dev/null; then
+		dpms=$(cat /sys/class/drm/card0-DSI-1/dpms 2>/dev/null || true)
+		if [ "$idle" = "no" ] && [ "$dpms" = "On" ] && [ -n "$b" ] && [ "$b" -ge 60 ] 2>/dev/null; then
 			if [ "$b" = "$last_b" ]; then
 				stable=$((stable + 1))
 			else
