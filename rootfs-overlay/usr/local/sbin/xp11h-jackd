@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""XP11H headphone jack audio router.
+
+Watches the jack state exported by the xp11h_accdet kernel driver
+(/sys/class/input/eventN/device/jack_state) and switches the MT6358 codec
+mixer between the loudspeaker and the headphones:
+
+  none / unplugged : HPL/HPR Mux = LoudSPK Playback, Speaker Switch on
+  headphone (3-pole) or headset (4-pole):
+                     Speaker Switch off, HPL/HPR Mux = Audio Playback,
+                     Headphone Volume = 14
+
+Everything plays through the single PipeWire sink on hw:0,0, so the codec
+mux is all that has to change.  The state file is updated by the kernel
+driver only after debounce, so short contact bounces during plug/unplug do
+not cause audible glitches.
+"""
+import glob
+import os
+import subprocess
+import sys
+import time
+
+CARD = "0"
+HP_VOLUME = "14,14"
+
+def log(msg):
+    print("xp11h-jackd: %s" % msg, flush=True)
+
+def amixer(*args):
+    try:
+        r = subprocess.run(["amixer", "-c", CARD] + list(args),
+                           stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, text=True)
+        return r.returncode == 0, r.stderr.strip()
+    except OSError as e:
+        return False, str(e)
+
+def apply_state(state):
+    ok = True
+
+    def run(*args):
+        nonlocal ok
+        rc, err = amixer(*args)
+        if not rc:
+            ok = False
+            if err:
+                log("amixer %s failed: %s" % (" ".join(args), err.splitlines()[-1]))
+
+    if state == "none":
+        # select the loudspeaker outputs first, then force the card's
+        # "Speaker" pin switch through an off->on transition so DAPM
+        # really powers the Speaker/Speaker Amp widgets (and the driver
+        # then raises the external amplifier enable GPIO177).
+        run("cset", "name=HPL Mux", "LoudSPK Playback")
+        run("cset", "name=HPR Mux", "LoudSPK Playback")
+        run("cset", "name=Speaker Switch", "off")
+        run("cset", "name=Speaker Switch", "on")
+    else:
+        # headphone/headset: power the speaker pin down first, then switch
+        # the HPL/HPR output stage to the headphone path
+        run("cset", "name=Speaker Switch", "off")
+        run("cset", "name=HPL Mux", "Audio Playback")
+        run("cset", "name=HPR Mux", "Audio Playback")
+        run("cset", "name=Headphone Volume", HP_VOLUME)
+    return ok
+
+def find_jack_file():
+    for ev in glob.glob("/sys/class/input/event*"):
+        dev = os.path.join(ev, "device")
+        try:
+            with open(os.path.join(dev, "name")) as f:
+                if f.read().strip() != "xp11h-accdet":
+                    continue
+        except OSError:
+            continue
+        path = os.path.join(dev, "jack_state")
+        if os.path.exists(path):
+            return path
+    return None
+
+def main():
+    last = None
+    jack_file = None
+    log("started")
+    while True:
+        if jack_file is None or not os.path.exists(jack_file):
+            jack_file = find_jack_file()
+        if jack_file is None or not os.path.exists("/dev/snd/controlC0"):
+            time.sleep(0.5)
+            last = None
+            continue
+        try:
+            with open(jack_file) as f:
+                state = f.read().strip()
+        except OSError:
+            time.sleep(0.2)
+            continue
+        if state not in ("none", "headphone", "headset"):
+            time.sleep(0.2)
+            continue
+        if state != last:
+            if apply_state(state):
+                last = state
+                log("jack=%s -> mixer updated" % state)
+            else:
+                last = None
+                time.sleep(0.3)
+                continue
+        time.sleep(0.15)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,13 @@
+[Unit]
+Description=XP11H headphone jack audio router (MT6358 ACCDET)
+After=sound.target xp11h-audio-mixer.service systemd-modules-load.service
+Wants=xp11h-audio-mixer.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/xp11h-jackd
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

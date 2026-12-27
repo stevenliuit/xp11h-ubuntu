@@ -25,6 +25,8 @@ locales
 
 # --- мультимедиа ---
 qmmp
+# amixer: нужен xp11h-jackd для переключения микшера MT6358 (наушники/динамик)
+alsa-utils
 
 # --- браузер ---
 # LibreWolf ставится не из архива Ubuntu: `firefox`/`chromium-browser` здесь —
