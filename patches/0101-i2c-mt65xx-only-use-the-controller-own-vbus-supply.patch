@@ -1,0 +1,54 @@
+From: xp11h-port <xp11h-port@localhost>
+Date: Sun, 27 Dec 2026 15:05:00 +0800
+Subject: [PATCH] i2c: mt65xx: only look up the controller's own vbus supply
+
+devm_regulator_get_optional(&pdev->dev, "vbus") resolves the supply through
+of_get_regulator(), which falls back to of_get_child_regulator() and scans
+every descendant node for a "vbus-supply" property.  On a bus controller that
+has a PMIC below it this is fatal: on the XP11H, i2c5 (11016000.i2c) hosts
+the MT6370 and its tcpc child carries vbus-supply = <&mt6370_otg_vbus> (the
+OTG 5 V boost, registered by the mt6370-charger MFD cell on the same bus).
+i2c5 therefore found that phandle, waited for the regulator, and deferred
+forever: the MT6370, charger, TCPC and the whole USB port never probed.
+
+Only request the bus regulator when the i2c controller node itself has a
+vbus-supply property; without it the behaviour is unchanged (bus_regulator
+NULL).  The XP11H needs this together with the tcpc vbus-supply so tcpm can
+own the OTG boost according to its power role.
+---
+diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
+index adcc43a24..f3a8862f3 100644
+--- a/drivers/i2c/busses/i2c-mt65xx.c
++++ b/drivers/i2c/busses/i2c-mt65xx.c
+@@ -1406,12 +1406,25 @@ static int mtk_i2c_probe(struct platform_device *pdev)
+ 	i2c->adap.quirks = i2c->dev_comp->quirks;
+ 	i2c->adap.timeout = 2 * HZ;
+ 	i2c->adap.retries = 1;
+-	i2c->adap.bus_regulator = devm_regulator_get_optional(&pdev->dev, "vbus");
+-	if (IS_ERR(i2c->adap.bus_regulator)) {
+-		if (PTR_ERR(i2c->adap.bus_regulator) == -ENODEV)
+-			i2c->adap.bus_regulator = NULL;
+-		else
+-			return PTR_ERR(i2c->adap.bus_regulator);
++	/*
++	 * Only look at the controller's own vbus-supply.  devm_regulator_get_optional()
++	 * falls back to scanning every child node for a "vbus-supply" property
++	 * (of_get_regulator() -> of_get_child_regulator()), which breaks any
++	 * controller that has a PMIC below it: on XP11H i2c5 hosts the MT6370
++	 * whose tcpc child has its own vbus-supply (the OTG boost registered by
++	 * the mt6370-charger cell on the same bus), so i2c5 would defer forever
++	 * waiting for a regulator that can only appear after i2c5 probes.
++	 */
++	if (device_property_present(&pdev->dev, "vbus-supply")) {
++		i2c->adap.bus_regulator = devm_regulator_get_optional(&pdev->dev, "vbus");
++		if (IS_ERR(i2c->adap.bus_regulator)) {
++			if (PTR_ERR(i2c->adap.bus_regulator) == -ENODEV)
++				i2c->adap.bus_regulator = NULL;
++			else
++				return PTR_ERR(i2c->adap.bus_regulator);
++		}
++	} else {
++		i2c->adap.bus_regulator = NULL;
+ 	}
+ 
+ 	ret = mtk_i2c_parse_dt(pdev->dev.of_node, i2c);

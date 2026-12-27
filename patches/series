@@ -93,3 +93,5 @@
 0098-media-i2c-add-GalaxyCore-GC8034-sensor-driver.patch
 0099-media-i2c-imx214-add-blanking-and-gain-controls.patch
 0100-arm64-dts-mediatek-xp11h-add-IMX214-GC8034-SENINF-CAMSV.patch
+0101-i2c-mt65xx-only-use-the-controller-own-vbus-supply.patch
+0102-arm64-dts-mediatek-xp11h-enable-USB-OTG-host-and-MT6370-TCPC.patch

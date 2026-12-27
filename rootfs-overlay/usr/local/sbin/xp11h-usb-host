@@ -1,0 +1,124 @@
+#!/bin/sh
+# XP11H USB-C port helper (MT6370 TCPC + tcpm + mtu3 dual-role controller).
+#
+# The port is a DRP managed by tcpm, which owns both the data role (through
+# the mtu3 usb-role-switch) and the MT6370 OTG 5 V boost (through the tcpc
+# vbus-supply).  In normal use the roles switch by themselves:
+#
+#   - PC / charger (Rp source, no data role swap): tcpm attaches as sink,
+#     data role device, mtu3 stays a gadget (RNDIS usb0, 10.42.66.66), the
+#     OTG boost stays off and the tablet charges.
+#   - USB-C OTG adapter + USB device (Rd): tcpm attaches as source, turns the
+#     OTG boost on (5 V on VBUS), sets data role host and mtu3 switches to
+#     host; the device enumerates (verified with a USB mouse).
+#   - PD charging dock that sources VBUS and accepts a data role swap: tcpm
+#     stays power sink (boost stays off, the dock feeds VBUS) and the data
+#     role can be switched to host with `on` below (PD DR_SWAP).
+#
+# `on` / `off` therefore ask tcpm for the data role instead of writing the
+# mtu3 role switch directly; a raw role write would bypass tcpm's power role
+# bookkeeping and could turn the OTG boost on into a charger's VBUS.
+#
+# Usage: xp11h-usb-host [on|off|status]     (default: status)
+
+ROLE=/sys/class/usb_role/11201000.usb-role-switch/role
+TYPEC=/sys/class/typec/port0
+DATA_ROLE=$TYPEC/data_role
+POWER_ROLE=$TYPEC/power_role
+PARTNER=$TYPEC-partner
+CHARGER=/sys/class/power_supply/mt6370-charger/online
+
+usage() {
+	echo "usage: $0 [on|off|status]" >&2
+	exit 2
+}
+
+current_role() {	# print the bracketed current role of a typec attribute
+	sed -n 's/.*\[\([a-z]*\)\].*/\1/p' "$1" 2>/dev/null
+}
+
+otg_boost() {
+	for r in /sys/class/regulator/regulator.*; do
+		[ "$(cat "$r/name" 2>/dev/null)" = "mt6370-usb-otg-vbus" ] || continue
+		echo "$(cat "$r/state" 2>/dev/null) ($(cat "$r/microvolts" 2>/dev/null) uV)"
+		return
+	done
+	echo "not found"
+}
+
+show_devices() {
+	local found=0 d
+	for d in /sys/bus/usb/devices/*; do
+		[ -f "$d/idVendor" ] || continue
+		case "$(cat "$d/product" 2>/dev/null)" in
+		"xHCI Host Controller") continue ;;
+		esac
+		[ "$found" = 0 ] && echo "usb devices:"
+		found=1
+		echo "  $(basename "$d"): $(cat "$d/idVendor"):$(cat "$d/idProduct") $(cat "$d/manufacturer" 2>/dev/null) $(cat "$d/product" 2>/dev/null)"
+	done
+	[ "$found" = 0 ] && echo "usb devices: none"
+}
+
+status() {
+	if [ -r "$DATA_ROLE" ]; then
+		echo "typec:  data $(cat "$DATA_ROLE" 2>/dev/null), power $(cat "$POWER_ROLE" 2>/dev/null), partner $(cat "$PARTNER/type" 2>/dev/null || echo none)"
+	else
+		echo "typec:  not available"
+	fi
+	echo "usb:    role $(cat "$ROLE" 2>/dev/null || echo unknown)"
+	echo "otg 5v: $(otg_boost)"
+	echo "charger: $(cat "$CHARGER" 2>/dev/null) (1 = VBUS from partner)"
+	show_devices
+}
+
+case "${1:-status}" in
+on)
+	if [ ! -e "$PARTNER" ]; then
+		echo "$0: no USB-C partner attached." >&2
+		echo "  A plain USB-C OTG adapter switches to host by itself; just plug it in." >&2
+		exit 1
+	fi
+	if [ "$(current_role "$DATA_ROLE")" = "host" ]; then
+		echo "already data role host"
+		exit 0
+	fi
+	if echo host > "$DATA_ROLE" 2>/dev/null; then
+		echo "requested data role host (PD DR_SWAP)"
+		sleep 1
+		status
+		exit 0
+	fi
+	echo "$0: partner rejected the data role swap or does not support PD role swap" >&2
+	echo "  (partner type: $(cat "$PARTNER/type" 2>/dev/null || echo unknown))" >&2
+	exit 1
+	;;
+off)
+	if [ ! -e "$PARTNER" ]; then
+		echo "already detached (data role $(current_role "$DATA_ROLE" 2>/dev/null || echo unknown))"
+		exit 0
+	fi
+	if [ "$(current_role "$DATA_ROLE")" != "host" ]; then
+		echo "already data role device"
+		exit 0
+	fi
+	if [ "$(cat "$PARTNER/supports_usb_power_delivery" 2>/dev/null)" != "yes" ]; then
+		echo "$0: the attached OTG adapter is not a PD partner; unplug it to return to device mode" >&2
+		exit 1
+	fi
+	if echo device > "$DATA_ROLE" 2>/dev/null; then
+		echo "requested data role device (PD DR_SWAP)"
+		sleep 1
+		status
+		exit 0
+	fi
+	echo "$0: partner rejected the data role swap" >&2
+	exit 1
+	;;
+status)
+	status
+	;;
+*)
+	usage
+	;;
+esac

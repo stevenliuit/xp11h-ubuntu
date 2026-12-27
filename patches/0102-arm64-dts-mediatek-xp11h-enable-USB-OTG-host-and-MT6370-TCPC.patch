@@ -1,0 +1,194 @@
+From: xp11h-port <xp11h-port@localhost>
+Date: Sun, 27 Dec 2026 15:20:00 +0800
+Subject: [PATCH] arm64: dts: mediatek: xp11h: enable USB-C OTG host with the MT6370 TCPC
+
+The XP11H USB-C port is the MT6771 dual-role mtu3 controller behind the
+MT6370 Type-C port controller (alert on GPIO41, separate from the PMIC
+interrupt on GPIO10).  Describe the full stack:
+
+- tcpc child below pmic@34 ("mediatek,mt6370-tcpc") with the connector
+  child, dual-role DRP, try-power-role sink, 5 V/3 A source PDO and 5 V/3 A
+  + 9 V/2 A sink PDOs;
+- graph link connector port@0 <-> &ssusb port@1 so tcpm finds mtu3's
+  usb-role-switch (the T-PHY still finds it through &ssusb port@0 <->
+  &u2port0).  role-switch-default-mode = "peripheral" keeps the RNDIS gadget
+  (usb0, 10.42.66.66) as the default so a PC data cable still enumerates as
+  a sink/device after the role switch was wired up;
+- the OTG 5 V boost as a child of the charger node (mt6370-charger registers
+  it by matching the "usb-otg-vbus-regulator" child of its own node) and as
+  tcpc vbus-supply, so tcpm turns the boost on only while it sources VBUS and
+  leaves it off while a PC or charging dock feeds VBUS.  &ssusb has no
+  vbus-supply, mtu3 only switches the data role.
+
+This depends on the i2c-mt65xx fix (only look at the controller's own vbus
+supply): otherwise i2c5 itself resolves the tcpc's vbus-supply through the
+regulator core's child scan and defers forever on the boost it hosts.
+
+Tested on the XP11H: a Lenovo USB mouse behind a USB-C OTG adapter switches
+the port to host automatically, tcpm enables mt6370-usb-otg-vbus (5.05 V on
+VBUS) and the mouse enumerates as a HID input; a USB-C cable to a PC attaches
+as sink/device with the boost off, RNDIS usb0 up and charging active.
+---
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -28,6 +28,7 @@
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/interrupt-controller/irq.h>
+ #include <dt-bindings/leds/common.h>
++#include <dt-bindings/usb/pd.h>
+ 
+ #include "mt6771.dtsi"
+ #include "mt6358.dtsi"
+@@ -254,6 +255,104 @@
+ 				      <&mt6370_adc MT6370_CHAN_TS_BAT>,
+ 				      <&mt6370_adc MT6370_CHAN_IBUS>,
+ 				      <&mt6370_adc MT6370_CHAN_IBAT>;
++
++			/*
++			 * OTG 5 V boost.  It must be a child of this charger
++			 * node: mt6370-charger registers it with of_match
++			 * "usb-otg-vbus-regulator" and
++			 * regulator_of_get_init_node() only searches children
++			 * of the charger device node.  Put it under pmic@34
++			 * instead and the regulator is registered without its
++			 * DT node, so the tcpc vbus-supply lookup defers.
++			 *
++			 * tcpc's vbus-supply below points here: tcpm, which
++			 * knows the power role, turns the boost on only while
++			 * it is sourcing VBUS (an OTG adapter / sink partner)
++			 * and leaves it off while a charger or charging dock
++			 * feeds VBUS.  mtu3 does not touch VBUS at all.
++			 */
++			mt6370_otg_vbus: usb-otg-vbus-regulator {
++				regulator-name = "mt6370-usb-otg-vbus";
++				regulator-min-microvolt = <4350000>;
++				regulator-max-microvolt = <5800000>;
++				regulator-min-microamp = <500000>;
++				regulator-max-microamp = <3000000>;
++			};
++		};
++
++		/*
++		 * Type-C port controller (Richtek MT6370 TCPC, PD-capable).
++		 * The alert pad is GPIO41 (stock DT: mt6370_pd_eint,
++		 * mt6370pd,intr_gpio = <&mt6370 0x29>), separate from the PMIC
++		 * interrupt on GPIO10.  interrupts-extended is mandatory: the
++		 * parent is the MT6370 irqchip, so plain "interrupts" would be
++		 * decoded as an MT6370 hw number.
++		 *
++		 * tcpm drives the mtu3 role switch through the connector's
++		 * port@0 endpoint linked to &ssusb port@1 (the role switch
++		 * registered there).  With role-switch-default-mode =
++		 * "peripheral" the port still comes up as a device, so the
++		 * RNDIS gadget (usb0, 10.42.66.66) works on a plain USB-C
++		 * data cable to a PC, which attaches as a sink (power role
++		 * sink, data role device).  A PD dock that sources VBUS and
++		 * supports a data role swap (dual_role_data = 1) can then be
++		 * switched to data role host:
++		 *   echo host > /sys/class/typec/port0/data_role
++		 * without turning on the 5 V boost, because tcpm stays in
++		 * the power role sink.  A plain OTG adapter (Rd on CC) makes
++		 * tcpm source VBUS (boost on) and set data role host.
++		 *
++		 * The connector child must be named "connector" (tcpci.c
++		 * tcpci_parse_config), power-role is mandatory and sink-pdos
++		 * is required for a sink.  try-power-role = sink makes PD
++		 * prefer the charger contract, PD is enabled (no pd-disable)
++		 * and 5 V/3 A + 9 V/2 A are advertised like on the T1100.
++		 *
++		 * vbus-supply hands the MT6370 OTG boost to tcpci_mt6370:
++		 * tcpm calls set_vbus() according to its power role, so the
++		 * boost is on only while the port sources VBUS.  i2c-mt65xx
++		 * asks the regulator core for an optional "vbus" bus supply
++		 * on the i2c5 controller, and of_get_regulator() scans every
++		 * descendant node for a "vbus-supply" property; without the
++		 * i2c-mt65xx fix (only look at the controller's own property)
++		 * this vbus-supply would be found by i2c5, which would then
++		 * wait for the OTG regulator registered by mt6370-charger on
++		 * i2c5 - a probe deadlock.
++		 */
++		tcpc {
++			compatible = "mediatek,mt6370-tcpc";
++			interrupts-extended = <&pio 41 IRQ_TYPE_LEVEL_LOW>;
++			vbus-supply = <&mt6370_otg_vbus>;
++
++			connector {
++				compatible = "usb-c-connector";
++				label = "USB-C";
++
++				power-role = "dual";
++				data-role = "dual";
++				try-power-role = "sink";
++				typec-power-opmode = "default";
++				op-sink-microwatt = <18000000>;
++
++				source-pdos = <PDO_FIXED(5000, 3000,
++							 PDO_FIXED_USB_COMM)>;
++				sink-pdos = <PDO_FIXED(5000, 3000,
++						       PDO_FIXED_USB_COMM)
++					     PDO_FIXED(9000, 2000,
++						       PDO_FIXED_USB_COMM)>;
++
++				ports {
++					#address-cells = <1>;
++					#size-cells = <0>;
++
++					port@0 {
++						reg = <0>;
++						typec_conn_ep: endpoint {
++							remote-endpoint = <&ssusb_role_ep>;
++						};
++					};
++				};
++			};
+ 		};
+ 
+ 		/*
+@@ -311,14 +410,12 @@
+  * Default role is peripheral so the RNDIS/ECM gadget (usb0, 10.42.66.66)
+  * works in initramfs and rootfs.
+  *
+- * Deliberately no vbus-supply here: mtu3's devm_regulator_get(dev, "vbus")
+- * returns a dummy regulator when the property is absent, which is enough for
+- * peripheral/gadget mode.  A vbus-supply pointing at the MT6370 OTG regulator
+- * (-ENODEV, because that regulator is registered by the mt6370-charger cell
+- * and XP11H does not instantiate the charger yet) makes mtu3 defer forever:
+- *   mtu3 11201000.usb: failed to get vbus
+- *   mtu3 11201000.usb: deferred probe pending
+- * Host-mode VBUS switching can be added together with the MT6370 charger.
++ * No vbus-supply here: the MT6370 OTG 5 V boost is owned by the tcpc and
++ * switched by tcpm according to its power role.  mtu3 only switches the data
++ * role.  port@0 links to the T-PHY (software role switch) and port@1 to the
++ * Type-C connector, so tcpm finds this controller's usb-role-switch.
++ *   /usr/local/sbin/xp11h-usb-host on|off|status   (wraps the role switch)
++ * SuperSpeed is not supported here (USB 2.0 only).
+  */
+ &ssusb {
+ 	status = "okay";
+@@ -330,9 +427,22 @@
+ 	mediatek,u3p-dis-msk = <1>;
+ 	wakeup-source;
+ 
+-	port {
+-		ssusb_ep: endpoint {
+-			remote-endpoint = <&u2port0_ep>;
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@0 {
++			reg = <0>;
++			ssusb_ep: endpoint {
++				remote-endpoint = <&u2port0_ep>;
++			};
++		};
++
++		port@1 {
++			reg = <1>;
++			ssusb_role_ep: endpoint {
++				remote-endpoint = <&typec_conn_ep>;
++			};
+ 		};
+ 	};
+ };

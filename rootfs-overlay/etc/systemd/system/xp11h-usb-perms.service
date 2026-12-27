@@ -1,0 +1,17 @@
+[Unit]
+Description=Make the XP11H USB-C role controls writable by the desktop user
+After=sysinit.target local-fs.target
+Before=graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# sysfs attributes (not devnodes), so udev cannot do this.  The mtu3 role
+# switch is kept writable for status / emergency switching; the Type-C
+# data_role is what xp11h-usb-host on|off writes to ask tcpm for a PD data
+# role swap.  No shell variables in ExecStart on purpose (systemd expands $).
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5; do [ -e /sys/class/typec/port0/data_role ] && exit 0; sleep 1; done; true'
+ExecStart=/bin/sh -c 'chown root:admin /sys/class/usb_role/11201000.usb-role-switch/role; chmod 664 /sys/class/usb_role/11201000.usb-role-switch/role; [ -e /sys/class/typec/port0/data_role ] && chown root:admin /sys/class/typec/port0/data_role && chmod 664 /sys/class/typec/port0/data_role; true'
+
+[Install]
+WantedBy=multi-user.target
