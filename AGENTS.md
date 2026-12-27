@@ -34,11 +34,17 @@
   但未实测；ADB gadget 未启用（无 adbd，接电脑走 RNDIS+SSH）。
   **已知问题**：OTG source 模式约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（`irq 67: nobody cared`），
   之后换回 PC 线可能卡在 host/source；临时重绑 `mt6370-tcpc.7.auto`（unbind→bind）或重启恢复
-- 亮度持久化：空闲熄屏时背光会被降到 40/1023；`/usr/local/sbin/xp11h-backlight` watcher 只在 admin
-  Wayland 会话 `IdleHint=no` 且亮度稳定 3 次采样后保存到 `/var/lib/xp11h-backlight/brightness`，
-  `xp11h-backlight.service` 在 `systemd-backlight` 之后恢复（别删；系统自带 `systemd-backlight` 的
-  保存值不可信）。助手 `xp11h-usb-host on|off|status` 走 `/sys/class/typec/port0/data_role` 向 tcpm
-  请求 DR_SWAP；`xp11h-usb-perms.service` 让 usb_role 与 typec data_role 对 admin 可写
+- 亮度持久化：空闲时 Phosh 把背光压到 40/1023 而 IdleHint 仍可能为 no、DPMS 仍为 On；
+  `/usr/local/sbin/xp11h-backlight` watcher 只在 DPMS=On、IdleHint=no、亮度>=60 且稳定 3 次采样后保存到
+  `/var/lib/xp11h-backlight/brightness`（忽略 40 暗档），`xp11h-backlight.service` 在 `systemd-backlight`
+  之后恢复（别删；系统自带 `systemd-backlight` 只会在熄屏时保存 40）。
+- 关机充电：插着充电线/USB 关机时 MTK LK/PMIC 17 s 后以 `boot_reason=1` 重新启动内核进入充电启动模式；
+  `scripts/make_xp11h_initramfs.sh` 生成的 initramfs 在 boot_reason=1 且 rootfs 已有 /sbin/init 时
+  运行静态 `xp11h-charger`（`scripts/xp11h-charger.c`）：不挂 rootfs、不建 RNDIS、关背光/DPMS；
+  长按电源键 3 s 重启进 Ubuntu；拔充电器 5 s 后 poweroff。首次 Android->Ubuntu 部署（rootfs 为
+  `/xp11h-rootfs.img.gz`）不会进充电模式。
+- 助手 `xp11h-usb-host on|off|status` 走 `/sys/class/typec/port0/data_role` 向 tcpm 请求 DR_SWAP；
+  `xp11h-usb-perms.service` 让 usb_role 与 typec data_role 对 admin 可写
 - Wi‑Fi/蓝牙：MT6631（CONSYS_6771，wmt_drv + wlan_drv_gen3 + t1100_bt）
 - 按键：音量- = SoC keypad（0x10010000，轮询模块 `xp11h_kpd`）；
   音量+ = PMIC HOMEKEY（DT 改为 `KEY_VOLUMEUP`）；电源 = PMIC PWRKEY
@@ -95,7 +101,7 @@
 - 电量计仍为 OCV 估算（无库仑计）；亮度 watcher 依赖 Phosh/logind IdleHint
 - 新 rootfs 镜像（含摄像头模块/tuning/keyring/Chrome 包装、`xp11h-usb-host`/`xp11h-usb-perms`、
   `xp11h-backlight`/watch 等）尚未重建上传 Release；当前设备 boot p29 =
-  `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（`a71812e0…94522`）
+  `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（`f0b9bfa1…eb6e6`）
 
 ### 参考源码（同 SoC，OPPO 开源内核）
 

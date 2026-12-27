@@ -13,8 +13,8 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 
 Release：`https://github.com/stevenliuit/xp11h-ubuntu/releases/tag/v2026.12.27`
 
-- boot：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256 `a71812e0…94522`，内核 #24 `Image-usb2` + 摄像头/USB-C TCPC/OTG/MT6358 gauge DTB）→ 刷 `boot`（/dev/mmcblk0p29）
-- rootfs：`xp11h-rootfs-20261227.img.gz`（**不分卷单文件**，1,689,166,992 字节，sha256 `16860b35…4a03d`；解压得 4528 MiB ext4 镜像，sha256 `a500f245…9c113`；已做隐私清理：无 Chrome 配置/Cookies/站点登录态、无蓝牙配对/历史/keyring/调试文件/Android 残留）→ 刷 `userdata`（/dev/mmcblk0p37）
+- boot：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256 `f0b9bfa1…eb6e6`，内核 #24 `Image-usb2` + 摄像头/USB-C TCPC/OTG/MT6358 gauge DTB）→ 刷 `boot`（/dev/mmcblk0p29）
+- rootfs：`xp11h-rootfs-20261227.img.gz`（**不分卷单文件**，1,689,157,065 字节，sha256 `d88ca4d6…ff1de`；解压得 4528 MiB ext4 镜像，sha256 `794064c8…248b6`；已做隐私清理：无 Chrome 配置/Cookies/站点登录态、无蓝牙配对/历史/keyring/调试文件/Android 残留）→ 刷 `userdata`（/dev/mmcblk0p37）
 - 详见 `FLASHING.md` 与 Release 的 `RELEASE_NOTES.md`。
 
 ## 当前状态（2026-12-27）

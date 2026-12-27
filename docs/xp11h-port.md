@@ -966,9 +966,44 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
 
 **当前 boot（p29）**
 - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
-  `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`；
+  `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`；
   内核 `Image-usb2`（`#24 SMP PREEMPT Sun Dec 27 15:05:50 CST 2026`，sha256
   `71137a017bfb98864eea58129f85384db600ebdce7c566cea97d11dff21ca894`，50700800 B，在 #23 基础上只改
   `i2c-mt65xx.c`）；DTB 62953 B（摄像头 + USB OTG/TCPC + gauge）；initramfs 1328972 B。
   备份：`/root/boot-p29-cam3-backup.img`（8b1e162a…）、`/root/boot-p29-usb1-backup.img`（179c6a24…）、
   `/root/boot-p29-usb2-backup.img`（877be8de…）。
+
+### 8.14 2026-12-27 晚：修复「插充电线关机又自动开机」与「重启后亮度变很暗」
+
+**插充电线关机后自动开机（boot_reason=1 充电启动模式）**
+- 日志证据：19:42:01 `systemctl poweroff` 完成，17 秒后 19:42:18 内核以 `boot_reason=1`（充电启动）再次启动；
+  19:40 那次同样；正常 `reboot`/按键开机是 `boot_reason=4/0`。原因是 MTK LK/PMIC 在检测到充电器/USB VBUS 时，
+  关机后会进入 charger boot 模式重新加载 boot 分区内核；原厂 Android 的 ramdisk init 识别它并留在充电 UI，
+  我们的 mainline initramfs 忽略 `boot_reason` 直接 `switch_root` 到 Ubuntu，表现为关机十几秒后自动进系统。
+- 修复：`scripts/make_xp11h_initramfs.sh` 在 `boot_reason=1` 且 `p37` 已存在有效 rootfs（`/sbin/init`，避免跳过首次
+  Android->Ubuntu 部署）时，不建网络、不挂 rootfs，运行静态 aarch64 helper `scripts/xp11h-charger.c`：
+  - 关闭背光（brightness=0、bl_power=4）和 DSI DPMS Off，保持黑屏低功耗；
+  - 不配置 RNDIS/configfs gadget，PC 不会看到网络/默认路由，充电仍由内核 MT6370 驱动完成；
+  - 长按电源键 3 秒（读 `/dev/input/event*` 的 `KEY_POWER`）→ `reboot(RB_AUTOBOOT)` 进入正常 Ubuntu；
+  - `/sys/class/power_supply/mt6370-charger/online` 连续 5 秒为 0（拔掉充电器）→ `reboot(RB_POWER_OFF)` 断电。
+- 实测（新 boot，initramfs 1,610,179 B）：`systemctl poweroff`（插 USB 线）后 2 分钟以上 10.42.66.66 与
+  192.168.100.174 均不可达、PC 上 RNDIS 路由消失（不再自动进 Ubuntu）；长按电源键 3 秒后正常重启进入 Ubuntu
+  （`boot_reason=0`，充电/RNDIS/服务都正常）。拔充电器 5 秒自动断电逻辑已写入，尚未单独拔线验证。
+- 限制：充电模式屏幕是黑的（没有电池图标 UI），长按 3 秒开机；若 helper 异常，长按电源键约 10 秒可硬件复位。
+
+**重启后亮度变很暗（40/1023）——亮度 watcher 的 bug**
+- 原因：Phosh 空闲时先把背光压到最低档 40/1023，此时 logind `IdleHint` 仍是 `no`、DPMS 仍是 `On`；
+  之前的 watcher 只判 `IdleHint=no` 且稳定 3 次，把 40 也当成用户亮度写进 `/var/lib/xp11h-backlight/brightness`。
+  日志可见 15:47–19:53 一直在 `saved 40` / `saved 333` 间反复覆盖，19:53 存成 40，19:54 重启即 `restored 40`。
+- 修复：watcher 增加条件 `DPMS=On` 且亮度 `>=60`（忽略 40 空闲暗档）。实测：重启 `restored 409`；
+  空闲调暗时 `brightness=40` 持续数十秒，`saved` 保持 409 不再被覆盖。
+- 新版 rootfs 镜像已用 `debugfs` 把修复后的 `/usr/local/sbin/xp11h-backlight` 写回 ext4 镜像（其余文件不变）。
+
+**最终包 rev2（v2026.12.27）**
+- boot：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
+  `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`（Image-usb2 #24 + gauge DTB + 新 initramfs）
+- rootfs：`xp11h-rootfs-20261227.img.gz`（单文件不分卷，1,689,157,065 字节，sha256
+  `d88ca4d634be96d207d33f998a3373a4c7658b9c3a76c497364a3441a9bff1de`；解压后 4,747,952,128 字节 ext4，
+  sha256 `794064c8a2b99e872e4b5f4e0006a4b0921e45d04007166d49a09f973c2248b6`）
+- Phosh 0.58 长按电源键菜单只有 Power Off（+ Suspend），没有 Restart；重启入口在顶部下拉快捷设置/系统菜单
+  底部的 `Restart…`（`panel.restart`，会弹 end-session 对话框），或终端 `systemctl reboot`。

@@ -17,7 +17,8 @@
 | USB‑C host/OTG | ✅（鼠标实测；扩展坞受限） | MT6370 TCPC（GPIO41，`patches/0102`）+ tcpm 经 connector↔`&ssusb` 端点图驱动 mtu3 role-switch + tcpm 按 power role 控制 OTG 5 V boost（`mt6370-usb-otg-vbus`，5.05 V）；`patches/0101` 修 `i2c-mt65xx` 把 tcpc 的 vbus-supply 误认成 i2c5 供电导致 probe 死锁。USB-C OTG 转接头 + Lenovo 鼠标（17ef:608d）自动切 host、升压、枚举 HID 并可用（用户确认）。杂牌 PD 扩展坞（HDMI/SD/USB-C）能 PD 充电（5 V/0.9 A）但拒绝 DR_SWAP（`not_dfp`），hub 不枚举；HDMI 无 DP Alt Mode 不支持。OTG source 模式约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（`irq 67: nobody cared`），之后换回 PC 线可能卡在 host（需重绑 `mt6370-tcpc.7.auto` 或重启）——已知问题待修。ADB gadget 未启用（无 adbd） |
 | 充电 | ✅ | MT6370 charger：2 A 充电电流（`constant_charge_current=2000000`），按端口类型设置输入限流（DCP 2 A / CDP 1.5 A / SDP 0.5 A / Samsung 2 A 类型 1.5 A）；实测本机接 PC 口被识别为 DCP 类，`input_current_limit=1500000`，电池电流约 1.1–1.25 A（原来 0.2 A） |
 | 电量计 | ✅ | MT6358 gauge（`patches/0103`）：`&pmic/gauge` 用 PMIC BATADC + FGADC 电流 + XP11H 原厂 `battery0_profile_t2`（101 点，减 640 归零，qmax 68480=6848 mAh），做 `OCV=VBAT-I*R(SOC)` IR 补偿；修复之前无 gauge 节点时回退 MT6370 VBAT ADC + 20 点 T1100 OCV 表导致 96→插电脑 99 的乱跳。实测 probe `vbat 4354 mV, current 149 mA, ocv 4346 mV, capacity 100%` |
-| 开机亮度持久化 | ✅ | 空闲熄屏时背光降到 40/1023，关机时 `systemd-backlight` 会保存这个暗值导致下次开机很暗。`xp11h-backlight` watcher 只在 admin Wayland 会话 `IdleHint=no` 且亮度稳定 3 次采样后保存到 `/var/lib/xp11h-backlight/brightness`，`xp11h-backlight.service` 在 systemd-backlight 之后恢复；实测 443 重启后恢复、600/443 变化被正确记录 |
+| 开机亮度持久化 | ✅ | 空闲时 Phosh 会把背光压到 40/1023（此时 IdleHint 仍为 no、DPMS 仍为 On）；原 watcher 误把 40 当用户亮度保存导致重启很暗。已修：仅 DPMS=On、IdleHint=no、亮度≥60 且稳定 3 次采样才保存，`xp11h-backlight.service` 在 systemd-backlight 之后恢复；实测重启恢复 409，空闲调暗到 40 时保存值仍为 409 |
+| 关机充电（boot_reason=1） | ✅（长按开机实测） | MTK 在插着充电线/USB 时关机后 17 s 以 `boot_reason=1` 启动内核；initramfs 现在挂 rootfs 只读检查有效后进入充电模式（不 switch_root、不建 RNDIS、关屏/背光；`scripts/xp11h-charger.c` 静态 helper）；实测 `systemctl poweroff` 后 2 分钟以上 USB/Wi-Fi 均不在线，长按电源键 3 s 正常重启进入 Ubuntu（boot_reason=0，亮度恢复 409）；拔充电器 5 s 自动断电逻辑已实现待单独验证 |
 | 时间 | ✅ | 时区 `Asia/Shanghai`；`systemd-timesyncd` 使用 `ntp.aliyun.com / ntp.tencent.com / cn.pool.ntp.org`（默认 ntp.ubuntu.com 在本地网络 UDP 123 不通），实测同步成功（`System clock synchronized: yes`） |
 | 自动息屏 | ✅ | admin：`idle-delay=120`（2 分钟）、`idle-activation-enabled=true`、`idle-dim=true`、`lock-enabled=false`；空闲后 Phoc/Phosh 将 DSI 置 DPMS Off（实测 `card0-DSI-1/dpms=Off`、无 active mode） |
 | 关机/重启 | ✅ | 之前偶发关机慢 ~90 s：SDDM 自动登录的 Phosh 会话结束时 `gnome-session-init-worker` 偶尔不响应 SIGTERM，systemd 等 `session-N.scope` 默认 90 s 超时才 SIGKILL。`/etc/systemd/system.conf.d/10-xp11h-shutdown.conf` 设 `DefaultTimeoutStopSec=10s` 后，冻结该 worker 复现测试：10 s 超时即杀、全程约 26 s 完成重启（修复前 ~100 s） |
@@ -42,7 +43,7 @@
 
 ```
 上电
- └─ LK 启动 boot 分区（p29）：boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img（sha256 a71812e0…94522）
+ └─ LK 启动 boot 分区（p29）：boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img（sha256 f0b9bfa1…eb6e6）
      ├─ Image-usb2（6.12.114-xp11h-wifi1，#24，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED/UDMABUF+DMABUF_HEAPS_SYSTEM 内建 + i2c-mt65xx 修复，其余随 rootfs 模块）
      ├─ mt6771-seewo-xp11h.dtb（内核直接编译，带 lk-compat，不含 mblock-* 节点；摄像头（0100）、传感器走 i2c-gpio-1（0094）、声卡 amp-gpios GPIO177（0096）、USB-C TCPC/OTG（0102）、MT6358 gauge（0103））
      ├─ xp11h-backlight.service / xp11h-backlight-watch.service（开机恢复用户亮度，忽略熄屏暗值）
@@ -136,6 +137,6 @@ vendor 的 `wlan_drv_gen3.ko` / `wmt_drv.ko` / `t1100_bt.ko` 是预编译模块�
 3. 摄像头画质未完全标定：AWB/AGC 无标定、gc8034 缺 libcamera camera sensor helper（gain 步进按线性处理），软 ISP 的 AWB 与 debayer 黑电平扣除顺序不一致导致偏红；已用 per-sensor tuning 的 CCM 对角矩阵缓解（gc8034 `0.95/1.0/0.94`、imx214 `0.86/1.0/0.84`），正常室内亮度灰墙基本中性，暗光下仍有残差。gc8034 只有 3264×2448 全尺寸模式（输出 640×480 时 CPU 软件 ISP 仍按全尺寸处理），IMX214 只保留 1920×1080；CAMSV 12-bit 格式（RG12）报 IMGO 错，只用 8-bit Bayer；`cam -l` 编号顺序重启后可能对调，PipeWire/Chrome 默认源是 gc8034，imx214 在 `cam`/`wpctl` 中可用。
 4. BLE 扫描：控制器拒绝 LE 扫描（需 MTK 私有初始化）。
 5. RT5509 i2c6 0x34 仍无 ACK（不影响扬声器：外放实际走 MT6358 LoudSPK + 外置功放 GPIO177）。
-6. 最终 rootfs 镜像随 **Release `v2026.12.27`** 发布（不分卷）：`xp11h-rootfs-20261227.img.gz`（单文件 1,689,166,992 字节，sha256 `16860b35…4a03d`；解压 4528 MiB ext4 镜像，sha256 `a500f245…9c113`），boot 为 `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（`a71812e0…94522`，Image-usb2 #24）。rootfs 由实测设备导出后已做隐私清理（删除 Chrome 配置/Cookies/登录态、蓝牙配对、历史、keyring、root 调试文件、Android 残留；machine-id 置空；Wi‑Fi 配置为空；亮度默认 443）；首次使用相机需在系统权限框点一次允许。旧 Release `v2026.12.26` 保留。
+6. 最终 rootfs 镜像随 **Release `v2026.12.27`** 发布（不分卷）：`xp11h-rootfs-20261227.img.gz`（单文件 1,689,157,065 字节，sha256 `d88ca4d6…ff1de`；解压 4528 MiB ext4 镜像，sha256 `794064c8…248b6`），boot 为 `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（`f0b9bfa1…eb6e6`，Image-usb2 #24）。rootfs 由实测设备导出后已做隐私清理（删除 Chrome 配置/Cookies/登录态、蓝牙配对、历史、keyring、root 调试文件、Android 残留；machine-id 置空；Wi‑Fi 配置为空；亮度默认 443）；首次使用相机需在系统权限框点一次允许。旧 Release `v2026.12.26` 保留。
 7. USB-C host/OTG 遗留：OTG source 模式约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（`irq 67: nobody cared / Disabling IRQ #67`），之后换回 PC 线可能卡在 host，临时重绑 `mt6370-tcpc.7.auto`（或重启）；PD 充电扩展坞拒绝 DR_SWAP 导致其 hub/SD 不可用（只能充电），HDMI 无 DP Alt Mode；Type-C/USB 网卡驱动已在但未实测；ADB gadget（ffs.adb + adbd）未做。
-8. 电量计仍是 OCV 估算（无库仑计），日常放电若仍有小幅跳动可再加滤波/迟滞；亮度 watcher 依赖 Phosh/logind 的 IdleHint。
+8. 电量计仍是 OCV 估算（无库仑计），日常放电若仍有小幅跳动可再加滤波/迟滞；亮度 watcher 依赖 Phosh/logind 的 IdleHint 且忽略 <60 的暗档（用户设更低亮度不会跨重启保留）；充电模式拔充电器 5 s 自动断电未单独实测；长按电源键菜单仍只有关机/挂起（Phosh 0.58 原版设计，重启在顶部下拉菜单 `Restart…`）。

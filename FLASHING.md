@@ -6,12 +6,12 @@
 > **最终发行版 v2026.12.27（2026-12-27）**
 > Release：`https://github.com/stevenliuit/xp11h-ubuntu/releases/tag/v2026.12.27`
 > - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 32 MiB，sha256
->   `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`（内核 `6.12.114-xp11h-wifi1` #24 / `Image-usb2`，
+>   `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`（内核 `6.12.114-xp11h-wifi1` #24 / `Image-usb2`，
 >   `patches/0001..0103`；DTB 62953 B 含摄像头 + USB-C TCPC/OTG + MT6358 gauge）→ 刷 `boot`（p29）
-> - `xp11h-rootfs-20261227.img.gz` — **不分卷** gzip 单文件，**1,689,166,992 字节**，sha256
->   `16860b35afae17a1493b874ae9b80d398d619cb889b5dd7d8541075e1bf4a03d`；
+> - `xp11h-rootfs-20261227.img.gz` — **不分卷** gzip 单文件，**1,689,157,065 字节**，sha256
+>   `d88ca4d634be96d207d33f998a3373a4c7658b9c3a76c497364a3441a9bff1de`；
 >   解压得到 4528 MiB（4,747,952,128 字节）ext4 镜像，sha256
->   `a500f245d37a84ac6ad55ef414fcc4e0a6e4764250d8c08ab9a68eb69b19c113` → 刷 `userdata`（p37）
+>   `794064c8a2b99e872e4b5f4e0006a4b0921e45d04007166d49a09f973c2248b6` → 刷 `userdata`（p37）
 > - `SHA256SUMS.txt` — rootfs 压缩包与 boot 镜像的 sha256
 > - **隐私清理**：rootfs 由实测系统导出后已清理：Chrome 配置/缓存/Cookies/站点登录态（含 B 站账号）、下载与 Trash、
 >   GVFS/nautilus 最近记录、蓝牙配对、admin/root `.bash_history`、root 调试脚本与测试文件、Android 残留目录；
@@ -20,6 +20,7 @@
 > - 本版新增/修复：前后摄像头（GC8034 + IMX214 → libcamera 软件 ISP → PipeWire → Chrome）、EM3071x、ACCDET/jackd 单 sink 外放/耳机切换、
 >   USB-C host/OTG（OTG 转接头 + USB 鼠标实测自动 host + 5.05 V 升压 + HID；接 PC 保持 RNDIS `usb0` + 充电）、
 >   开机亮度持久化（忽略熄屏暗值 40）、MT6358 电量计 + XP11H 原厂电池曲线（修 96→99 跳变）、关机超时 10 s。
+> - **rev2 修复**：① 插着充电线/USB 关机后不再自动启动 Ubuntu——initramfs 检测 `boot_reason=1` 进入关机充电模式（不挂 rootfs、不建 RNDIS、关屏；长按电源键约 3 秒重启进系统；拔掉充电器 5 秒后自动断电）；② 开机亮度不再变成 40/1023——`xp11h-backlight` watcher 改为仅在 DPMS=On、IdleHint=no、亮度≥60 且稳定时保存，忽略空闲调暗档 40。
 > - 已知缺口（未完善）：护眼 IR TX 未适配；4 段带麦耳机未测；BLE 扫描被拒；摄像头画质未完全标定；
 >   OTG host 约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（换回 PC 线可能卡 host，重绑 `mt6370-tcpc.7.auto` 或重启）；
 >   杂牌 PD 充电扩展坞只充电（拒绝 DR_SWAP），HDMI 无 DP Alt Mode 不支持；Type-C 网卡未实测；ADB gadget 未做；电量计为 OCV 估算。
@@ -36,7 +37,7 @@
 >
 > **2026-12-27 傍晚补充**：USB-C host/OTG、开机亮度持久化、MT6358 电量计。当前设备 boot p29 为
 > `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256
-> `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`；内核 #24 = `Image-usb2`，
+> `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`；内核 #24 = `Image-usb2`，
 > 在 #23 基础上只改 `i2c-mt65xx` 防 i2c5 deferred 死锁；DTB 62953 B 含摄像头 + USB TCPC/OTG + MT6358 gauge；
 > initramfs 1328972 B；`patches/0101..0103`）。对应 rootfs overlay 新增 `xp11h-usb-host`、
 > `xp11h-usb-perms.service`、`xp11h-backlight`、`xp11h-backlight.service`、`xp11h-backlight-watch.service`。
@@ -59,7 +60,7 @@
 
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |
 |---|---|---|---|---|
-| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #24，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker/UDMABUF/DMABUF_HEAPS_SYSTEM + i2c-mt65xx 修复，摄像头/USB OTG/gauge DTB）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | 当前设备 `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256 `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`）；上一版 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（`8b1e162a…`）；Release 旧 boot `boot_xp11h_wifi8_docker4.img`（`88cbaf2c…`） |
+| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #24，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker/UDMABUF/DMABUF_HEAPS_SYSTEM + i2c-mt65xx 修复，摄像头/USB OTG/gauge DTB）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | 当前设备 `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256 `f0b9bfa1a65ebbb18080801f57c19f453908a349395d4ac9823d7e8c4deeb6e6`）；上一版 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（`8b1e162a…`）；Release 旧 boot `boot_xp11h_wifi8_docker4.img`（`88cbaf2c…`） |
 | `userdata` | `/dev/mmcblk0p37` | 109 GiB | Ubuntu 26.10 + Phosh rootfs（含摄像头模块/tuning、Docker、内核模块、admin 账户、xp11h-usb-host/backlight 等；已隐私清理） | `xp11h-rootfs-20261227.img.gz`（单文件 gzip，解压后即 4528 MiB ext4 镜像） |
 
 **不要刷**：`preloader`、`lk`/`lk2`、`tee1`/`tee2`、`nvram`、`md1img`、`seccfg`、`proinfo`、`nvcfg`、`nvdata` 等。
@@ -72,8 +73,8 @@ Release 页（最终版）：`https://github.com/stevenliuit/xp11h-ubuntu/releas
 
 发布资产（**不再分卷**，gzip 单文件 1.57 GiB < GitHub 2 GiB 上限）：
 
-- `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 刷到 `boot`（sha256 `a71812e0…94522`）
-- `xp11h-rootfs-20261227.img.gz` — rootfs 镜像单文件（**1,689,166,992 字节**，sha256 `16860b35…4a03d`）
+- `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 刷到 `boot`（sha256 `f0b9bfa1…eb6e6`）
+- `xp11h-rootfs-20261227.img.gz` — rootfs 镜像单文件（**1,689,157,065 字节**，sha256 `d88ca4d6…ff1de`）
 - `SHA256SUMS.txt` — rootfs 压缩包与 boot 镜像 sha256（另有 `RELEASE_NOTES.md` 发行说明）
 
 解压（不需要合并分卷）：
@@ -89,7 +90,7 @@ gunzip -k xp11h-rootfs-20261227.img.gz   # 得到 xp11h-rootfs-20261227.img
 ```
 
 解压得到的 `xp11h-rootfs-20261227.img` 为 **4,747,952,128 字节（4528 MiB）**，ext4 label `xp11h-root`，
-sha256 `a500f245d37a84ac6ad55ef414fcc4e0a6e4764250d8c08ab9a68eb69b19c113`，可直接 `dd` / SP Flash Tool 刷进
+sha256 `794064c8a2b99e872e4b5f4e0006a4b0921e45d04007166d49a09f973c2248b6`，可直接 `dd` / SP Flash Tool 刷进
 `userdata`（p37；首次开机会自动扩到整个分区）。镜像内 `/lib/modules/6.12.114-xp11h-wifi1/` 预装完整内核模块 + `updates/`（wifi/mpu/cpufreq/accdet/em3071x/camera/xp11h 等）。
 
 ## 刷写方法
@@ -100,7 +101,7 @@ sha256 `a500f245d37a84ac6ad55ef414fcc4e0a6e4764250d8c08ab9a68eb69b19c113`，可�
 # boot（把镜像放到设备 /tmp 或 /root 后；先备份当前 p29 并核对 sha256！）
 dd if=/dev/mmcblk0p29 of=/root/boot-backup.img bs=1M
 dd if=boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img of=/dev/mmcblk0p29 bs=1M conv=fsync
-dd if=/dev/mmcblk0p29 bs=1M 2>/dev/null | sha256sum   # 应等于 a71812e0…94522
+dd if=/dev/mmcblk0p29 bs=1M 2>/dev/null | sha256sum   # 应等于 f0b9bfa1…eb6e6
 # rootfs（gunzip 后写入 p37）
 gunzip -c xp11h-rootfs-20261227.img.gz | dd of=/dev/mmcblk0p37 bs=4M conv=fsync
 sync && reboot
