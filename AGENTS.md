@@ -11,7 +11,7 @@
 
 - 本仓库最初由同 SoC 的 **Fplus T1100** 移植项目（`t1100-ubuntu`）派生，
   现在所有设备适配都针对 **XP11H**：DTS `mt6771-seewo-xp11h.dts`、
-  `patches/0083..0090`、`configs/xp11h*.fragment`、`rootfs-overlay/xp11h-*`。
+  `patches/0083..0103`、`configs/xp11h*.fragment`、`rootfs-overlay/xp11h-*`。
 - 完整移植记录与实测见 **`docs/xp11h-port.md`**（中文）；刷机见 **`FLASHING.md`**。
 
 ## 硬件速查（XP11H）
@@ -20,6 +20,25 @@
 - 显示：Himax HX8279D MIPI-DSI 1200×1920（竖屏原生），`panel-seewo-xp11h`
 - 触摸：Goodix GT9110 @ i2c0 0x5d（EINT GPIO1，复位 GPIO2）
 - 充电：MT6370 sub-PMIC（i2c5 0x34）+ MT6358 ADC
+- 电量计：MT6358 gauge（`&pmic/gauge`，`patches/0103`）：PMIC BATADC（BATSNS/3）+ FGADC 电流 + XP11H 原厂
+  `battery0_profile_t2`（101 点，容量统一减 640，qmax 68480=6848 mAh），`OCV=VBAT-I*R(SOC)` IR 补偿。
+  缺这个节点时 mt6358-gauge probe 失败，mt6370-battery 回退 MT6370 VBAT ADC + 20 点 T1100 OCV 表，
+  会出现一插充电器就 96→99 的跳变
+- USB-C：MT6771 mtu3（`11201000.usb`）+ xHCI（`11200000.usb`）+ MT6370 TCPC（alert GPIO41，`patches/0102`）；
+  tcpm 经 connector↔`&ssusb` 端点图驱动 mtu3 role-switch；OTG 5 V boost（`mt6370-usb-otg-vbus`，必须是
+  charger 子节点）归 tcpc `vbus-supply` 管理（source 才开），`&ssusb` 不要加 vbus-supply；`i2c-mt65xx`
+  只查控制器自身 `vbus-supply`（`patches/0101`，否则 i2c5 递归扫到 tcpc 的 vbus-supply 会永久 deferred）。
+  USB 2.0 High-Speed only，**无 DP Alt Mode（不能 HDMI 输出）**。实测：接 PC = sink/device + RNDIS usb0
+  + 充电；USB-C OTG 转接头 + 鼠标 = 自动 source/host + 5.05 V boost + HID 可用；杂牌 PD 充电扩展坞
+  只充电（拒绝 DR_SWAP，hub/SD 不枚举）；Type-C/USB 网卡驱动齐全（r8152/ax88179/asix/cdc_ether/cdc_ncm）
+  但未实测；ADB gadget 未启用（无 adbd，接电脑走 RNDIS+SSH）。
+  **已知问题**：OTG source 模式约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（`irq 67: nobody cared`），
+  之后换回 PC 线可能卡在 host/source；临时重绑 `mt6370-tcpc.7.auto`（unbind→bind）或重启恢复
+- 亮度持久化：空闲熄屏时背光会被降到 40/1023；`/usr/local/sbin/xp11h-backlight` watcher 只在 admin
+  Wayland 会话 `IdleHint=no` 且亮度稳定 3 次采样后保存到 `/var/lib/xp11h-backlight/brightness`，
+  `xp11h-backlight.service` 在 `systemd-backlight` 之后恢复（别删；系统自带 `systemd-backlight` 的
+  保存值不可信）。助手 `xp11h-usb-host on|off|status` 走 `/sys/class/typec/port0/data_role` 向 tcpm
+  请求 DR_SWAP；`xp11h-usb-perms.service` 让 usb_role 与 typec data_role 对 admin 可写
 - Wi‑Fi/蓝牙：MT6631（CONSYS_6771，wmt_drv + wlan_drv_gen3 + t1100_bt）
 - 按键：音量- = SoC keypad（0x10010000，轮询模块 `xp11h_kpd`）；
   音量+ = PMIC HOMEKEY（DT 改为 `KEY_VOLUMEUP`）；电源 = PMIC PWRKEY
@@ -70,6 +89,13 @@
 - 红外护眼发射（IR TX）：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo`
 - 4 段带麦耳机：`headset` 状态已能识别，麦克风通路/线控按键未实测
 - BLE：控制器固件拒绝 LE 扫描（0x12 Command Disallowed），需 MTK 私有初始化序列
+- USB-C host/OTG 遗留：OTG source 约 2 分钟后 TCPC IRQ 风暴被内核禁用（换 PC 线卡 host，重绑
+  `mt6370-tcpc.7.auto`）；PD 充电扩展坞拒绝 DR_SWAP（只能充电，hub/SD 不可用）；
+  Type-C/USB 网卡未实测（USB 2.0 上限）；ADB gadget（ffs.adb + 交叉编译 adbd）未做
+- 电量计仍为 OCV 估算（无库仑计）；亮度 watcher 依赖 Phosh/logind IdleHint
+- 新 rootfs 镜像（含摄像头模块/tuning/keyring/Chrome 包装、`xp11h-usb-host`/`xp11h-usb-perms`、
+  `xp11h-backlight`/watch 等）尚未重建上传 Release；当前设备 boot p29 =
+  `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（`a71812e0…94522`）
 
 ### 参考源码（同 SoC，OPPO 开源内核）
 

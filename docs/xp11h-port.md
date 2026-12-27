@@ -876,3 +876,99 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
   - imx214：`[0.86, 1.0, 0.84]`——正常室内亮度 R/G≈1.0；亮光下略偏冷、暗光下仍偏暖，是折中值。
 - 局限：AWB/AGC 未标定、无 sensor helper（gc8034），偏色随亮度变化，静态 CCM 只能折中；
   彻底解决需要在 libcamera 软 ISP 里统一黑电平扣除顺序/修 AWB，或重编 libcamera 加入 gc8034 helper + 标定。
+
+### 8.13 2026-12-27 下午：USB-C host/OTG（MT6370 TCPC + tcpm）；开机亮度变暗；电量百分比乱跳
+
+**硬件结论（不变）**
+- XP11H 的 USB-C 口是 MT6771 双角色 mtu3 控制器（`11201000.usb`）+ xHCI（`11200000.usb`），
+  经 MT6370 TCPC（PD 能力，alert = GPIO41，独立于 PMIC 中断 GPIO10）接 Type-C 座；
+  只有 USB 2.0 High-Speed（`maximum-speed = "high-speed"`、`mediatek,u3p-dis-msk = <1>`），
+  **没有 DP Alt Mode**，不能通过 USB-C/扩展坞输出 HDMI；OTG 5 V 由 MT6370 内部 boost
+  （`mt6370-usb-otg-vbus`）提供。
+
+**DTS / 驱动结构（`patches/0101` + `0102`，内核 `Image-usb2` #24）**
+- `pmic@34` 下新增 `tcpc`（`mediatek,mt6370-tcpc`，`interrupts-extended = <&pio 41 IRQ_TYPE_LEVEL_LOW>`），
+  `connector` 为 DRP（`power-role="dual"`、`data-role="dual"`、`try-power-role="sink"`，
+  源 PDO 5 V/3 A + 3 A，sink PDO 5 V/3 A、9 V/2 A）；`tcpc` 的 `vbus-supply = <&mt6370_otg_vbus>`。
+- OTG 5 V 稳压器节点必须是 `charger` 的子节点（`usb-otg-vbus-regulator`）：`mt6370-charger` 用
+  `of_match = "usb-otg-vbus-regulator"` 注册它，`regulator_of_get_init_node()` 只搜 charger 节点的子节点；
+  放到 `pmic@34` 下会注册成没有 DT node 的 regulator，`tcpc` 的 `vbus-supply` 永远 defer。
+- `&ssusb` **不再带 vbus-supply**，由 tcpm 按 power role 通过 `tcpci_mt6370.set_vbus()` 开关 boost
+  （source 才开，sink 时保持关闭，避免和充电器/扩展坞的 VBUS 冲突）；mtu3 只负责数据角色。
+- `connector/ports/port@0` ↔ `&ssusb/ports/port@1` 端点图让 tcpm 通过 `fwnode_usb_role_switch_get()`
+  找到 mtu3 注册的 `usb-role-switch`；`&ssusb` 的 port@0 仍连 `&u2port0`（T-PHY 软件角色切换），
+  `role-switch-default-mode = "peripheral"` 保持默认 device（RNDIS gadget `usb0`/10.42.66.66 不受影响）。
+- **i2c5 死锁修复（`patches/0101`）**：`i2c-mt65xx` 探测时对 "vbus" 可选总线稳压器调用
+  `devm_regulator_get_optional(&pdev->dev, "vbus")`，regulator core 的 `of_get_regulator()` 找不到本节点属性时
+  会扫描**所有后代节点**的 `vbus-supply`；于是 i2c5 扫到 `tcpc` 的 vbus-supply，等待挂在同一 i2c5 下的
+  mt6370-charger 注册 OTG 稳压器 → i2c5 永久 deferred（MT6370/充电/TCPC 全不 probe，usb0 消失）。
+  修复：只有控制器节点自身有 `vbus-supply` 才去取（`device_property_present()`），否则保持 NULL。
+  之前启动失败的根源是 `tcpc` 的 vbus-supply 被 i2c5 误认成自己的供电。
+- 用户态：`/usr/local/sbin/xp11h-usb-host on|off|status` 通过 `/sys/class/typec/port0/data_role`
+  向 tcpm 请求 PD DR_SWAP（不直接写 mtu3 role，避免绕过 tcpm 的 power-role 记账误开升压）；
+  `xp11h-usb-perms.service` 开机把 `usb_role` 与 `typec/port0/data_role` 都 chown `root:admin` 664。
+
+**实测**
+- 接 PC（USB-C 数据线）：tcpm attach 为 sink，`data_role=[device]`、`power_role=[sink]`，boost disabled；
+  `usb_role=device`、UDC `configured`、RNDIS `usb0` UP 10.42.66.66、SSH/充电（`charger online=1`）正常，
+  重启后自动恢复（已多次验证）。
+- OTG 适配器 + 罗技/联想 USB 鼠标（`17ef:608d` SiGmaMicro）：tcpm 自动切 source/host，
+  `mt6370-usb-otg-vbus` enabled 5.05 V，xhci 枚举出 `1-1: 17ef:608d`，`hid-generic` 生成
+  `event4` 输入设备，用户确认鼠标可用（host 模式 + 5 V 升压 + HID 全链路通过）。
+- 杂牌 PD 扩展坞（HDMI + SD + USB-C/USB-A）：PD 协商 5 V/900 mA 并正常给平板充电（`charger online=1`），
+  但扩展坞把自己声明为 source + not_dfp，向它发 PD DR_SWAP 被 `Reject`（`PD RX header 0x964`）；
+  强制把 mtu3 切 host（不升压，用扩展坞的 5 V）时 xhci 只看到根 hub，扩展坞内部 hub 不枚举
+  （数据通路要等 PD 角色协商）。所以这个扩展坞目前只能充电；HDMI 本来也不支持。
+- Type-C/USB 网卡：内核驱动齐全（`r8152`、`ax88179_178a`、`asix`、`cdc_ether`、`cdc_ncm`、`smsc95xx` 等模块在
+  `/lib/modules/6.12.114-xp11h-wifi1/kernel/drivers/net/usb/`），理论链路同 OTG 鼠标（Rd → source → 升压 → host）；
+  **尚未用真实网卡实测**，且口只有 USB 2.0（千兆网卡上限约 300 Mbps）。
+- **已知问题（OTG → PC 切回）**：OTG host（source）模式下 MT6370 TCPC 中断脚出现大量无效中断，
+  约 2 分钟后内核报 `irq 67: nobody cared (try booting with the "irqpoll" option)` 并 `Disabling IRQ #67`；
+  之后 tcpm 收不到 CC 变化，拔掉 OTG 换 PC 线时会卡在 host/source（`otg-reg enabled`、`charger online=0`），
+  不识别 PC。临时恢复：`echo mt6370-tcpc.7.auto > /sys/bus/platform/drivers/mt6370-tcpc/unbind` 再 `bind`
+  （立即重新探测，PC 线已插好则恢复 device/RNDIS/充电）；重启也能恢复。根因（TCPC alert 寄存器在
+  source 模式下为何持续拉低中断线）待继续抓寄存器/修驱动。
+- 开机 adb：目前没有。系统只有 RNDIS 网络（`usb0` + SSH）；内核有 FunctionFS（`CONFIG_USB_F_FS=y`、
+  `CONFIG_USB_CONFIGFS_F_FS=y`），但 rootfs 没有 `adbd`，Ubuntu 26.10 仓库也无 `android-tools-adbd`，
+  要做需交叉编译 AOSP adbd + 加 `ffs.adb` gadget 功能（未做）。
+
+**开机亮度被调回很暗**
+- 现象：设好亮度后重启/关机再开，屏幕变得很暗（实测 `brightness=40`/1023）。
+- 原因：空闲 120 s 后 Phosh/gsd-power 熄屏时把 PWM 背光降到 40/1023；若此时关机/重启，
+  `systemd-backlight@backlight:backlight` 的 ExecStop 把这个熄屏值存到
+  `/var/lib/systemd/backlight/platform-backlight:backlight:backlight`，下次开机恢复 40。
+- 修复：`/usr/local/sbin/xp11h-backlight`（`rootfs-overlay`）+ `xp11h-backlight.service` +
+  `xp11h-backlight-watch.service`：
+  - watcher 每秒读 `/sys/class/backlight/backlight/brightness`，只在 admin Wayland 会话
+    `IdleHint=no`（用户活跃）且亮度连续 3 次采样不变时，写入 `/var/lib/xp11h-backlight/brightness`
+    （空闲变暗/熄屏的 40 不会覆盖）；
+  - `xp11h-backlight.service` 在 `systemd-backlight@backlight:backlight.service` 之后执行 `load`，
+    恢复记录值；系统自带的 systemd-backlight 保存值被忽略（不再改它的 drop-in，避免 Windows 仓库文件名带 `:`）。
+- 实测：记录 443，重启后 `brightness=443`、`dpms=On`、日志 `xp11h-backlight: restored 443`；
+  活跃状态下改到 600 再改回 443，watcher 日志分别 `saved 600`、`saved 443`。
+
+**电量百分比乱跳（96 → 插电脑 99）**
+- 原因：`mt6358-gauge` MFD cell 因 XP11H DTS 没有 gauge 子节点而 probe 失败
+  （`mt6358-gauge: Failed to locate of_node [id: -1]` / `error -ENODEV: no BATADC IIO channel`），
+  `mt6370-battery` 回退到 MT6370 的 VBAT ADC + 20 个点的 T1100 1S OCV 表（无电流补偿）：
+  一插充电器端电压立刻抬高就跳 96→99，负载大时电压掉又往下跳。
+- 修复（`patches/0103`）：在 `&pmic` 下加 `gauge`（`mediatek,mt6358-gauge`，
+  `io-channels = <&pmic_adc MT6358_AUXADC_BATADC>`，`io-channel-names = "bat_adc"`，
+  `mediatek,car-tune-value = <100>`、`mediatek,r-fg-value = <5>`），电池曲线使用 XP11H 原厂
+  live DT 的 `battery0_profile_t2`（101 点 `<放电 0.1 mAh, OCV 0.1 mV, 内阻 0.1 mOhm>`；
+  原表首点 640（PSEUDO100 偏移），已统一减 640 → 0..6848 mAh，满 OCV 4.308 V 对应 100%，
+  3.545 V 对应 0%）。gauge 用 PMIC BATADC（BATSNS/3，15-bit）读电压、FGADC_CUR_CON0 读电流，
+  按 `OCV = VBAT - I*R(SOC)` 两次迭代做 IR 补偿后再查表。
+- 实测：dmesg `mt6358-gauge: battery profile: 101 points, qmax 68480 (0.1 mAh)`；
+  `mt6358-gauge: vbat 4354 mV, current 149 mA, ocv 4346 mV, capacity 100%`；
+  `mt6370-battery` 的 capacity/voltage_now/current_now/status 改由 gauge 提供。
+  仍是 OCV 估算（无库仑计），但不再因插拔充电器瞬间大幅跳变；待用户日常放电观察确认。
+
+**当前 boot（p29）**
+- `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
+  `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`；
+  内核 `Image-usb2`（`#24 SMP PREEMPT Sun Dec 27 15:05:50 CST 2026`，sha256
+  `71137a017bfb98864eea58129f85384db600ebdce7c566cea97d11dff21ca894`，50700800 B，在 #23 基础上只改
+  `i2c-mt65xx.c`）；DTB 62953 B（摄像头 + USB OTG/TCPC + gauge）；initramfs 1328972 B。
+  备份：`/root/boot-p29-cam3-backup.img`（8b1e162a…）、`/root/boot-p29-usb1-backup.img`（179c6a24…）、
+  `/root/boot-p29-usb2-backup.img`（877be8de…）。

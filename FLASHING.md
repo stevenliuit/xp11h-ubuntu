@@ -13,6 +13,20 @@
 > 相机 tuning `/usr/share/libcamera/ipa/simple/{gc8034,imx214}.yaml`、关机超时 `/etc/systemd/system.conf.d/10-xp11h-shutdown.conf`、
 > admin 的 keyring drop-in、更新后的 `/usr/local/bin/google-chrome-root`。
 >
+> **2026-12-27 傍晚补充**：USB-C host/OTG、开机亮度持久化、MT6358 电量计。当前设备 boot p29 为
+> `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256
+> `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`；内核 #24 = `Image-usb2`，
+> 在 #23 基础上只改 `i2c-mt65xx` 防 i2c5 deferred 死锁；DTB 62953 B 含摄像头 + USB TCPC/OTG + MT6358 gauge；
+> initramfs 1328972 B；`patches/0101..0103`）。对应 rootfs overlay 新增 `xp11h-usb-host`、
+> `xp11h-usb-perms.service`、`xp11h-backlight`、`xp11h-backlight.service`、`xp11h-backlight-watch.service`。
+> 实测：OTG 转接头 + USB 鼠标自动切 host 并开 5.05 V 升压、HID 可用；接 PC 自动回 device，
+> RNDIS usb0 10.42.66.66 + 充电（重启后自动恢复）；开机恢复用户亮度（熄屏暗值 40 不再覆盖）；
+> 电量由 MT6358 gauge + XP11H 原厂 `battery0_profile_t2` 提供（修复回退 OCV 表导致的 96→99 跳变）。
+> 已知：OTG host 模式约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（`irq 67: nobody cared`），
+> 此时换回 PC 线可能卡在 host，重绑 `echo mt6370-tcpc.7.auto > /sys/bus/platform/drivers/mt6370-tcpc/unbind`
+> 再 `bind`（或重启）恢复；PD 充电扩展坞只能充电（拒绝 DR_SWAP，hub/SD 不枚举），HDMI 无 DP Alt Mode 不支持；
+> Type-C 网卡驱动在但未实测；ADB gadget 未做（接电脑用 RNDIS+SSH）。
+>
 > 上一版 boot p29 为 `boot_xp11h_wifi8_docker4_amp177.img`（sha256 `157862323a5a46cb90b55b6fe95230ca2d92119fea0769451657ade1dbcee454`，
 > 在 `81bac3…` EM3071x DTB 基础上加 `amp-gpios`），对应 rootfs 内含 `updates/em3071x/`、`updates/accdet/`、
 > `etc/modules-load.d/xp11h-accdet.conf`、`xp11h-jackd`、`etc/wireplumber/wireplumber.conf.d/51-disable-alsa-card.conf` 等。
@@ -24,7 +38,7 @@
 
 | 分区 | 设备节点 | 大小 | 内容 | 文件 |
 |---|---|---|---|---|
-| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #23，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker/UDMABUF/DMABUF_HEAPS_SYSTEM，摄像头 DTB）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | 当前设备 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（sha256 `8b1e162aac1adbd213a04f059806b5228af07f318a80d0b265b6276f1ad59580`）；Release 旧 boot `boot_xp11h_wifi8_docker4.img`（`88cbaf2c…`） |
+| `boot` | `/dev/mmcblk0p29` | 32 MiB | **单次启动 wifi 内核**（6.12.114-xp11h-wifi1 #24，含 Wi‑Fi/蓝牙/声卡/加速计/MT6370 flashlight/Docker/UDMABUF/DMABUF_HEAPS_SYSTEM + i2c-mt65xx 修复，摄像头/USB OTG/gauge DTB）+ 内核直编 DTB（无 mblock）+ initramfs（RNDIS + 首启扩容） | 当前设备 `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`（sha256 `a71812e0bb1fb8a5b0ff4b0178d1f83dafac11869b5bbe239afb369328c94522`）；上一版 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（`8b1e162a…`）；Release 旧 boot `boot_xp11h_wifi8_docker4.img`（`88cbaf2c…`） |
 | `userdata` | `/dev/mmcblk0p37` | 109 GiB | Ubuntu 26.10 + Phosh rootfs（含 Docker、内核模块、admin 账户等） | `xp11h-rootfs-20261226.img.gz.001 … .26`（64 MiB 分卷，合并解压后即原始 ext4 镜像） |
 
 **不要刷**：`preloader`、`lk`/`lk2`、`tee1`/`tee2`、`nvram`、`md1img`、`seccfg`、`proinfo`、`nvcfg`、`nvdata` 等。
