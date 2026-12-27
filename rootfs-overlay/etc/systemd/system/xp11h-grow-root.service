@@ -1,0 +1,12 @@
+[Unit]
+Description=Grow root filesystem to fill userdata partition
+After=local-fs.target
+ConditionPathExists=!/var/lib/xp11h-grow-root.done
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/resize2fs /dev/mmcblk0p37
+ExecStartPost=/bin/touch /var/lib/xp11h-grow-root.done
+
+[Install]
+WantedBy=multi-user.target

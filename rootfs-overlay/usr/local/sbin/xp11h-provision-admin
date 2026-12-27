@@ -72,7 +72,10 @@ if command -v sudo >/dev/null 2>&1; then
 		gsettings set org.gnome.desktop.session idle-delay 120;
 		gsettings set org.gnome.desktop.screensaver idle-activation-enabled true;
 		gsettings set org.gnome.desktop.screensaver lock-enabled false;
-		gsettings set org.gnome.settings-daemon.plugins.power idle-dim true;
+		# The XP11H PWM backlight's idle-dim floor is 40/1023, which looks
+		# like "brightness reset to very dark" after ~20 s idle.  Keep the
+		# user brightness until the normal 120 s DPMS Off instead.
+		gsettings set org.gnome.settings-daemon.plugins.power idle-dim false;
 		gsettings set org.gnome.desktop.interface monospace-font-name 'Monospace 10'" 2>/dev/null || true
 fi
 chown -R admin:admin /home/admin/.config /home/admin/.local 2>/dev/null || true

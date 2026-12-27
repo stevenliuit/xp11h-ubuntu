@@ -105,7 +105,6 @@ cat > "$R/etc/systemd/system/xp11h-grow-root.service" <<'EOF'
 [Unit]
 Description=Grow root filesystem to fill userdata partition
 After=local-fs.target
-Before=basic.target
 ConditionPathExists=!/var/lib/xp11h-grow-root.done
 
 [Service]
