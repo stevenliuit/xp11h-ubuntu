@@ -58,8 +58,13 @@ if [ -x "$DHCPD" ]; then
 fi
 # off-mode charging helper (boot_reason=1, see scripts/xp11h-charger.c)
 if [ -f "$HERE/xp11h-charger.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null; then
-  aarch64-linux-gnu-gcc -O2 -static -o "$T/bin/xp11h-charger" "$HERE/xp11h-charger.c"
+  aarch64-linux-gnu-gcc -O2 -static ${XP11H_CHARGER_CFLAGS:-} -o "$T/bin/xp11h-charger" "$HERE/xp11h-charger.c"
   chmod 755 "$T/bin/xp11h-charger"
+fi
+# stock XP11H charging UI sprites (PNG -> raw RGBA, blitted by xp11h-charger)
+if [ -d "$HERE/charger-assets" ]; then
+  mkdir -p "$T/usr/share/xp11h-charger"
+  python3 "$HERE/make_charger_assets.py" "$HERE/charger-assets" "$T/usr/share/xp11h-charger"
 fi
 for a in sh ls cat echo mount umount sleep reboot poweroff dmesg free \
          grep head tail sed awk mkdir mknod date uname dd hexdump \
@@ -86,6 +91,9 @@ mount -t devpts devpts /dev/pts 2>/dev/null
 mount -t tmpfs none /dev/shm 2>/dev/null
 mount -t debugfs none /sys/kernel/debug 2>/dev/null
 mount -t tmpfs -o size=3g tmpfs /tmp 2>/dev/null
+# Keep console/fbcon quiet (especially in charger mode, where the screen is
+# driven by xp11h-charger); all diagnostics still go to dmesg/expdb/telnet.
+exec >/dev/null 2>&1
 
 echo ""
 echo "=== XP11H-INITRAMFS-START ==="
@@ -121,9 +129,11 @@ dump_log() {
 # charger attached (looks like the tablet turns itself on).  Only do this when
 # a valid Ubuntu rootfs is already installed so the Android->Ubuntu
 # provisioning path is never skipped.  Keep networking off in charger mode
-# (no RNDIS DHCP/gateway on the PC side); scripts/xp11h-charger blanks the
-# display, waits for a 3 s power-key hold to reboot into Ubuntu, and powers
-# off 5 s after the charger is removed.
+# (no RNDIS DHCP/gateway on the PC side); scripts/xp11h-charger draws the
+# charging screen, wakes on a short press, exits 0 on a ~1.5 s power-key
+# hold (falling through to normal RNDIS + switch_root into Ubuntu, like
+# stock charger's sys.boot_from_charger_mode), and powers off 5 s after the
+# charger is removed.
 ROOTDEV="$ROOTDEV"
 i=0
 while [ ! -b "\$ROOTDEV" ] && [ \$i -lt 60 ]; do sleep 1; i=\$((i + 1)); done
@@ -135,10 +145,22 @@ case " \$(cat /proc/cmdline) " in
         umount /mnt/charger
         echo "=== XP11H-CHARGER-MODE: boot_reason=1 (off-mode charging) ==="
         dump_log "charger-mode"
+        # Like stock Android charger: a long press does not reboot the SoC
+        # (raw reboot() hung on this DRM/fbdev setup); xp11h-charger exits 0
+        # and we fall through to the normal RNDIS + switch_root path so
+        # Ubuntu starts directly from this kernel.
         if [ -x /bin/xp11h-charger ]; then
           /bin/xp11h-charger
+          _rc=\$?
+          echo "=== XP11H-CHARGER-MODE: helper exited rc=\$_rc ==="
+          if [ "\$_rc" = 0 ]; then
+            dump_log "charger-boot-ubuntu"
+          else
+            while true; do sleep 3600; done
+          fi
+        else
+          while true; do sleep 3600; done
         fi
-        while true; do sleep 3600; done
       fi
       umount /mnt/charger
     fi
