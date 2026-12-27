@@ -36,6 +36,8 @@
   libcamera 0.7.0 simple pipeline + 软件 ISP（`/etc/libcamera/configuration.yaml`，`mode: cpu`）→
   PipeWire（`libspa-0.2-libcamera`）→ xdg-desktop-portal Camera → Chrome（`google-chrome-root` 带
   `--enable-features=WebRtcPipeWireCamera`；admin login keyring 空密码由 gnome-keyring drop-in 解锁）
+- 关机慢（偶发 ~90 s）：SDDM 自动登录的 Phosh 会话结束时 `gnome-session-init-worker` 偶尔不响应 SIGTERM；
+  `/etc/systemd/system.conf.d/10-xp11h-shutdown.conf` 的 `DefaultTimeoutStopSec=10s` 把上限压到 10 s，别删
 
 ## 规则
 
@@ -61,8 +63,10 @@
 
 ## 已知缺口（待做）
 
-- 摄像头画质：AWB 偏品红、gc8034 无 libcamera sensor helper、AGC 约 1s 收敛；仅 8-bit Bayer 输出（12-bit 报错）；
-  gc8034 仅 3264×2448、IMX214 仅 1920×1080 模式（CPU 软件 ISP）；详见 `docs/xp11h-port.md` 8.11
+- 摄像头画质：AWB/AGC 未标定、gc8034 无 libcamera sensor helper；软 ISP 的 AWB/debayer 黑电平顺序导致偏红，已用
+  `/usr/share/libcamera/ipa/simple/{gc8034,imx214}.yaml` 的 CCM 对角矩阵缓解（正常亮度基本中性，暗光仍有残差）；
+  仅 8-bit Bayer 输出（12-bit 报错）；gc8034 仅 3264×2448、IMX214 仅 1920×1080 模式（CPU 软件 ISP）；
+  `cam -l` 编号顺序重启后可能对调；详见 `docs/xp11h-port.md` 8.11/8.12
 - 红外护眼发射（IR TX）：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo`
 - 4 段带麦耳机：`headset` 状态已能识别，麦克风通路/线控按键未实测
 - BLE：控制器固件拒绝 LE 扫描（0x12 Command Disallowed），需 MTK 私有初始化序列

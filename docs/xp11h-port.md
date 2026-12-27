@@ -839,5 +839,40 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
 - gc8034 只有 3264×2448 全尺寸模式，libcamera simple pipeline 即使输出 640×480 也按 3264×2448 做 CPU 软件 ISP，负载高。
 - IMX214 只保留 1920×1080 模式（4096×2304 在 simple pipeline + CPU ISP 下不现实）。
 - CAMSV 的 12-bit 格式（RG12）会报 IMGO 错误，目前只用 8-bit Bayer 输出（libcamera 软件 ISP 可消费）。
-- Chrome 默认第一台相机是 gc8034（libcamera 索引 1）；imx214 在 `cam`/`wpctl` 可见并可抓帧，浏览器里选第二台未单独验证。
+- `cam -l` 的相机编号顺序由 libcamera 异步探测决定，重启后可能对调（见过 1=gc8034 / 1=imx214 两种）；
+  PipeWire 默认 Video/Source 是 gc8034，Chrome 的 `getUserMedia` 实测也选中 gc8034；imx214 在 `cam`/`wpctl`
+  可见并可抓帧，浏览器里选第二台未单独验证。
 - 新 rootfs 镜像（含相机模块、libcamera 配置、keyring drop-in、Chrome 包装更新及前面全部音频/光感改动）尚未重建上传 Release。
+
+### 8.12 2026-12-27 下午：关机/重启有时快有时慢（约 90 秒）；摄像头画面偏红
+
+**关机时长不定（约 8 秒 vs 约 100 秒）**
+- 现象：按电源键关机/重启有时几秒完成，有时屏幕黑后还要等约 90 秒才断电/重启。
+- 日志对比（`journalctl -b -1/-2`）：快的一次 `session-2.scope` 立刻 deactivate；慢的一次
+  `systemd[1]: Stopping session-1.scope - Session 1 of User admin...` 之后 90 秒才出现
+  `session-1.scope: Stopping timed out. Killing.`，被 SIGKILL 的残留进程只有
+  `gnome-session-init-worker`（phoc 的子进程，会话初始化 worker）。期间 systemd --user 的
+  `exit.target` 也一直等到该 scope 被清理后才继续（还出现过 `pipewire-pulse.service` 在关机过程中
+  被 socket 重新拉起）。
+- 根因：SDDM 自动登录的 Phosh 会话结束时，`gnome-session-init-worker` 偶尔不响应 SIGTERM
+  （与正在退出的 systemd --user manager 互相等待的竞态），systemd 只能等 `session-N.scope`
+  的默认 `TimeoutStopSec=1min 30s` 超时后 SIGKILL。
+- 修复：`/etc/systemd/system.conf.d/10-xp11h-shutdown.conf` 设 `[Manager] DefaultTimeoutStopSec=10s`
+  （未单独设置超时的单元——包括 logind 创建的 session-N.scope——停止上限从 90 s 降到 10 s；
+  `docker.service` 自身是 `TimeoutStopUSec=infinity`，不受影响），`systemctl daemon-reexec` 后生效。
+- 实测：重启后 `systemctl show session-1.scope -p TimeoutStopUSec` = `10s`。为确定性复现，
+  先 `kill -STOP` 冻结 `gnome-session-init-worker` 再 `systemctl reboot`：journal 显示 10 秒后
+  `session-1.scope: Stopping timed out. Killing.`（`Killing process ... (gnome-session-i) with signal SIGKILL`）
+  并继续关机，从发起到 SSH 恢复约 26 秒（修复前同样的卡住要 ~100 秒）。
+
+**摄像头画面偏红/偏品红（软件 ISP 的 AWB 残差 + CCM 补偿）**
+- 原因：libcamera 0.7 软件 ISP 的 AWB 在统计量里**先减黑电平**（BlackLevel 默认 16/255）再算增益，
+  而 debayer 是**增益之后**才减黑电平，灰世界均衡不严格成立：增益越大、画面越暗，残差越大，
+  输出整体呈偏红/品红（gc8034 灰墙 R/G≈1.10–1.12，imx214 更明显；纯灰墙下 AWB 仍留 ~6–10% 偏差）。
+- 缓解：给两个 sensor 各写一份 simple IPA tuning（`/usr/share/libcamera/ipa/simple/{gc8034,imx214}.yaml`，
+  基于 `uncalibrated.yaml` 加一个 `Ccm` 对角矩阵；同时写进 `rootfs-overlay`）：
+  - gc8034：`[0.95, 1.0, 0.94]`——正常室内亮度下灰墙 40 帧实测 R/G≈0.99–1.02、B/G≈1.01–1.02；
+    Chrome `getUserMedia` 640×480 帧均值 R=152.0 G=149.9 B=151.3，墙面色调恢复中性。
+  - imx214：`[0.86, 1.0, 0.84]`——正常室内亮度 R/G≈1.0；亮光下略偏冷、暗光下仍偏暖，是折中值。
+- 局限：AWB/AGC 未标定、无 sensor helper（gc8034），偏色随亮度变化，静态 CCM 只能折中；
+  彻底解决需要在 libcamera 软 ISP 里统一黑电平扣除顺序/修 AWB，或重编 libcamera 加入 gc8034 helper + 标定。

@@ -10,6 +10,7 @@
 > 软件 ISP → PipeWire → Chrome）。当前设备 boot p29 为 `boot_xp11h_wifi8_docker4_amp177_cam3.img`（sha256
 > `8b1e162aac1adbd213a04f059806b5228af07f318a80d0b265b6276f1ad59580`，内核 #23 = `Image-cam3` 加 `UDMABUF`/`DMABUF_HEAPS_SYSTEM`，
 > 摄像头 DTB），对应 rootfs 需含 `updates/camera/`、libcamera 套件与 `/etc/libcamera/configuration.yaml`、
+> 相机 tuning `/usr/share/libcamera/ipa/simple/{gc8034,imx214}.yaml`、关机超时 `/etc/systemd/system.conf.d/10-xp11h-shutdown.conf`、
 > admin 的 keyring drop-in、更新后的 `/usr/local/bin/google-chrome-root`。
 >
 > 上一版 boot p29 为 `boot_xp11h_wifi8_docker4_amp177.img`（sha256 `157862323a5a46cb90b55b6fe95230ca2d92119fea0769451657ade1dbcee454`，
@@ -132,6 +133,7 @@ sync && reboot
 
 - 护眼 IR TX（`irtx@1100d000` + `irtx_pwm`/GPIO90 + `irtx_ldo`）：未适配（EM3071x 光感/距离已修好，见 `docs/STATUS.md`）。
 - 3.5mm 耳机孔：3 段耳机已可用（`xp11h_accdet` + `xp11h-jackd` 自动切外放/耳机，用户实测出声）；4 段带麦耳机麦克风通路未测，线控按键未做。
+- 摄像头画质：已加 CCM tuning 减轻偏红（正常室内亮度基本中性），但暗光下仍有偏色、无 AGC/AWB 标定；详见 `docs/xp11h-port.md` 8.11/8.12。
 - BLE：控制器固件拒绝 LE 扫描（`0x12 Command Disallowed`），纯 BLE 遥控器搜不到；经典蓝牙与工厂 BD 地址正常。
 - RT5509 i2c6 0x34 仍无 ACK；扬声器实际由 MT6358 LoudSPK + 外置功放（使能 GPIO177，已由 DAPM `Speaker Amp` 经 `amp-gpios` 控制）驱动，RT5509 非必需。
 - Docker overlay(VXLAN)/ipvlan 网络：为保 vendor Wi‑Fi 模块 ABI 未开启（单机 bridge 正常）。
