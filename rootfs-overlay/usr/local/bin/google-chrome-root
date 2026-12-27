@@ -4,7 +4,10 @@
 #    dialog on every start (the keyring is not unlocked by the autologin)
 #  - root cannot run Chrome with the sandbox -> --no-sandbox --test-type
 #    (--test-type suppresses the "unsupported flag" infobar)
+#  - --enable-features=WebRtcPipeWireCamera: expose the XP11H cameras through
+#    the xdg-desktop-portal PipeWire camera (libcamera + software ISP); Chrome
+#    159 does not enable this by default on Linux
 if [ "$(id -u)" = "0" ]; then
-	exec /usr/bin/google-chrome-stable --password-store=basic --no-sandbox --test-type "$@"
+	exec /usr/bin/google-chrome-stable --password-store=basic --no-sandbox --test-type --enable-features=WebRtcPipeWireCamera "$@"
 fi
-exec /usr/bin/google-chrome-stable --password-store=basic "$@"
+exec /usr/bin/google-chrome-stable --password-store=basic --enable-features=WebRtcPipeWireCamera "$@"

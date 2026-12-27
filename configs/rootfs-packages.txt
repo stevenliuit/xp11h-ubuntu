@@ -58,3 +58,13 @@ phosh-osk-stevia-uim
 uim-data
 uim-pinyin
 ibus-gtk3
+
+# --- cameras: libcamera simple pipeline + software ISP, PipeWire camera, v4l2 tools ---
+# libcamera-tools pulls libcamera0.7 + libcamera-v4l2; libcamera-ipa has the
+# simple IPA (uncalibrated tuning fallback); libspa-0.2-libcamera exposes the
+# cameras as PipeWire Video/Source nodes (WirePlumber libcamera monitor).
+libcamera-tools
+libcamera-ipa
+libcamera-v4l2
+libspa-0.2-libcamera
+v4l-utils
