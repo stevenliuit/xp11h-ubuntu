@@ -107,6 +107,14 @@ CONFIG_DUMMY=m
 # IIO ALS/PS driver (patch 0095, i2c address 0x24).
 CONFIG_I2C_GPIO=m
 CONFIG_EM3071X=m
+
+# libcamera software ISP (simple pipeline, software_isp mode cpu) on mtk-seninf
+# + CAMSV needs a dma-buf provider.  The CMA heap is intentionally left out:
+# the vendor reserved CMA region is only 32 MiB and libcamera would pick
+# /dev/dma_heap/reserved before the system heap, failing full-size frames.
+CONFIG_UDMABUF=y
+CONFIG_DMABUF_HEAPS=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
 #
 # ABI WARNING: do NOT enable VXLAN, IPVLAN, NET_CLS_CGROUP, CGROUP_NET_PRIO
 # or CGROUP_NET_CLASSID on XP11H.  They add/move fields in struct net_device

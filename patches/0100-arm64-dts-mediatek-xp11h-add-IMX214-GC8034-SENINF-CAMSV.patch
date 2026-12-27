@@ -1,0 +1,312 @@
+From: xp11h-port <xp11h-port@localhost>
+Date: Sun, 27 Dec 2026 12:48:00 +0800
+Subject: [PATCH] arm64: dts: mediatek: xp11h: add IMX214, GC8034, SENINF and CAMSV
+
+Describe both cameras of the Seewo XP11H:
+ - cam0: Sony IMX214 @0x10 on i2c-gpio (GPIO103/104), MCLK CAMTG 24 MHz,
+   enable GPIO101, 4 MIPI lanes on CSI0 (SENINF1), CAMSV 0x1a050510;
+ - cam1: GalaxyCore GC8034 @0x37 on i2c-gpio (GPIO105/106), MCLK CAMTG2
+   24 MHz, reset GPIO102, powerdown GPIO98, 2 MIPI lanes on CSI1 (SENINF3;
+   clock lane 2, data lanes 1/3 -> lane mux 0x09), CAMSV 0x1a051510;
+ - the MT8183 CSI-RX PHY driver nodes and the (out-of-tree) mtk-seninf
+   node with its four routes, plus the two CAMSV capture nodes.
+The vendor i2c-mt65xx controller does not work on the MT6771, so both camera
+buses are bit-banged.
+---
+diff --git a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+index a0dbb05..6900c19 100755
+--- a/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6771-seewo-xp11h.dts
+@@ -986,4 +986,292 @@
+  * LK compatibility layer: must be included last (docs/lk-dtb-rules.md).
+  * Generated for the XP11H dtbo overlay (entry 0).
+  */
++
++/*
++ * ==== camera support ====
++ * The mainline i2c-mt65xx controller hangs on MT6771, so both camera
++ * buses are bit-banged with i2c-gpio like i2c1 (EM3071x/MPU-6500):
++ * cam0 = GPIO103/104 (SCL2/SDA2), cam1 = GPIO105/106 (SCL4/SDA4).
++ * cam0 = Sony IMX214 @0x10 (CSI0 / SENINF1 / CAMSV0), 4 data lanes
++ * cam1 = GalaxyCore GC8034 @0x37 (CSI1 / SENINF3 / CAMSV1), 2 data lanes
++ * Both sensors use MCLK 24 MHz from CAMTG/CAMTG2.
++ */
++&pio {
++	camera_i2c_main_pins: camera-i2c-main-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO103__FUNC_GPIO103>,
++				 <PINMUX_GPIO104__FUNC_GPIO104>;
++			bias-pull-up;
++		};
++	};
++
++	camera_i2c_sub_pins: camera-i2c-sub-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO105__FUNC_GPIO105>,
++				 <PINMUX_GPIO106__FUNC_GPIO106>;
++			bias-pull-up;
++		};
++	};
++
++	/* cam0: MCLK = GPIO99 func1, PDN = GPIO97 held high, RST = GPIO101 (gpiod) */
++	camera_cam0_pins: camera-cam0-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO99__FUNC_CMMCLK0>;
++		};
++		pins-pdn {
++			pinmux = <PINMUX_GPIO97__FUNC_GPIO97>;
++			output-high;
++		};
++		pins-reset {
++			pinmux = <PINMUX_GPIO101__FUNC_GPIO101>;
++		};
++	};
++
++	/* cam1: MCLK = GPIO100 func1, PDN = GPIO98 and RST = GPIO102 via gpiod */
++	camera_cam1_pins: camera-cam1-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO100__FUNC_CMMCLK1>;
++		};
++		pins-ctrl {
++			pinmux = <PINMUX_GPIO98__FUNC_GPIO98>,
++				 <PINMUX_GPIO102__FUNC_GPIO102>;
++		};
++	};
++};
++
++&i2c2 {
++	status = "disabled";
++};
++
++&i2c4 {
++	status = "disabled";
++};
++
++/* Sensor rails: vcama1/2 = 2.9V AVDD, vcamd = 1.2V DVDD, vcamio = 1.8V I/O */
++&mt6358_vcama1_reg {
++	regulator-min-microvolt = <2900000>;
++	regulator-max-microvolt = <2900000>;
++};
++
++&mt6358_vcama2_reg {
++	regulator-min-microvolt = <2900000>;
++	regulator-max-microvolt = <2900000>;
++};
++
++&mt6358_vcamd_reg {
++	regulator-min-microvolt = <1200000>;
++	regulator-max-microvolt = <1200000>;
++};
++
++&mt6358_vcamio_reg {
++	regulator-min-microvolt = <1800000>;
++	regulator-max-microvolt = <1800000>;
++};
++
++/ {
++	cam_i2c_main: i2c-gpio-cam0 {
++		compatible = "i2c-gpio";
++		pinctrl-names = "default";
++		pinctrl-0 = <&camera_i2c_main_pins>;
++		sda-gpios = <&pio 104 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&pio 103 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		i2c-gpio,delay-us = <5>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++	};
++
++	cam_i2c_sub: i2c-gpio-cam1 {
++		compatible = "i2c-gpio";
++		pinctrl-names = "default";
++		pinctrl-0 = <&camera_i2c_sub_pins>;
++		sda-gpios = <&pio 106 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&pio 105 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		i2c-gpio,delay-us = <5>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++	};
++};
++
++&cam_i2c_main {
++	imx214: camera@10 {
++		compatible = "sony,imx214";
++		reg = <0x10>;
++		clocks = <&topckgen CLK_TOP_MUX_CAMTG>,
++			 <&topckgen CLK_TOP_UNIVP_192M_D8>;
++		clock-names = "xvclk", "freq_mux";
++		clock-frequency = <24000000>;
++		assigned-clocks = <&topckgen CLK_TOP_MUX_CAMTG>,
++				  <&topckgen CLK_TOP_UNIVP_192M_D8>;
++		assigned-clock-parents = <&topckgen CLK_TOP_UNIVP_192M_D8>;
++		assigned-clock-rates = <0>, <24000000>;
++		enable-gpios = <&pio 101 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&camera_cam0_pins>;
++		vdda-supply = <&mt6358_vcama2_reg>;
++		vddd-supply = <&mt6358_vcamd_reg>;
++		vdddo-supply = <&mt6358_vcamio_reg>;
++		status = "okay";
++
++		port {
++			imx214_ep: endpoint {
++				remote-endpoint = <&seninf_in0_ep>;
++				clock-lanes = <0>;
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <600000000>;
++			};
++		};
++	};
++};
++
++&cam_i2c_sub {
++	gc8034: camera@37 {
++		compatible = "galaxycore,gc8034";
++		reg = <0x37>;
++		clocks = <&topckgen CLK_TOP_MUX_CAMTG2>,
++			 <&topckgen CLK_TOP_UNIVP_192M_D8>;
++		clock-names = "xvclk", "freq_mux";
++		clock-frequency = <24000000>;
++		assigned-clocks = <&topckgen CLK_TOP_MUX_CAMTG2>,
++				  <&topckgen CLK_TOP_UNIVP_192M_D8>;
++		assigned-clock-parents = <&topckgen CLK_TOP_UNIVP_192M_D8>;
++		assigned-clock-rates = <0>, <24000000>;
++		reset-gpios = <&pio 102 GPIO_ACTIVE_LOW>;
++		powerdown-gpios = <&pio 98 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&camera_cam1_pins>;
++		dovdd-supply = <&mt6358_vcamio_reg>;
++		dvdd-supply = <&mt6358_vcamd_reg>;
++		avdd-supply = <&mt6358_vcama1_reg>;
++		status = "okay";
++
++		port {
++			gc8034_ep: endpoint {
++				remote-endpoint = <&seninf_in1_ep>;
++				clock-lanes = <0>;
++				data-lanes = <1 2>;
++				link-frequencies = /bits/ 64 <720000000>;
++			};
++		};
++	};
++};
++
++&{/soc} {
++	mipi_csi0: phy@11c80000 {
++		compatible = "mediatek,mt8183-csi-rx";
++		reg = <0 0x11c80000 0 0x2000>;
++		num-lanes = <4>;
++		#phy-cells = <1>;		/* C/D-PHY combo: arg PHY_TYPE_DPHY (10) */
++	};
++
++	mipi_csi1: phy@11c82000 {
++		compatible = "mediatek,mt8183-csi-rx";
++		reg = <0 0x11c82000 0 0x2000>;
++		num-lanes = <4>;
++		phy-type = <10>;		/* PHY_TYPE_DPHY */
++		#phy-cells = <0>;
++	};
++
++	seninf: seninf@1a040000 {
++		compatible = "mediatek,mt8183-seninf";
++		reg = <0 0x1a040000 0 0x8000>;
++		interrupts = <0 251 8>;
++		clocks = <&camsys CLK_CAM_SENINF>, <&topckgen CLK_TOP_MUX_SENINF>;
++		clock-names = "camsys", "top_mux";
++		power-domains = <&spm 8>;	/* MT8183_POWER_DOMAIN_CAM */
++		phys = <&mipi_csi0 10>, <&mipi_csi1>;
++		phy-names = "csi0", "csi1";
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++				/* CSI0 -> SENINF1; krane lane mux 0xc9 */
++				seninf_in0_ep: endpoint {
++					remote-endpoint = <&imx214_ep>;
++					clock-lanes = <2>;
++					data-lanes = <1 3 0 4>;
++				};
++			};
++
++			port@1 {
++				reg = <1>;
++				/*
++				 * CSI1 -> SENINF3. The XP11H GC8034 uses 2 data
++				 * lanes; the stock kernel routes them to PHY
++				 * lanes 1 and 2 (lane mux 0x09), clock lane 2.
++				 */
++				seninf_in1_ep: endpoint {
++					remote-endpoint = <&gc8034_ep>;
++					clock-lanes = <2>;
++					data-lanes = <1 3>;
++				};
++			};
++
++			port@4 {
++				reg = <4>;
++				seninf_out0_ep: endpoint {
++					remote-endpoint = <&camsv0_ep>;
++				};
++			};
++
++			port@5 {
++				reg = <5>;
++				seninf_out1_ep: endpoint {
++					remote-endpoint = <&camsv1_ep>;
++				};
++			};
++		};
++	};
++
++	camsv0: camsv@1a050510 {
++		compatible = "mediatek,mt8183-camsv";
++		reg = <0 0x1a050510 0 0x40>,	/* top */
++		      <0 0x1a050020 0 0x28>,	/* IMGO */
++		      <0 0x1a050220 0 0x90>;	/* TG */
++		interrupts = <0 258 8>;
++		clocks = <&camsys CLK_CAM_CAM>, <&camsys CLK_CAM_CAMTG>,
++			 <&camsys CLK_CAM_CAMSV0>;
++		clock-names = "cam", "camtg", "camsv";
++		iommus = <&iommu 203>, <&iommu 204>, <&iommu 205>, <&iommu 192>;
++		power-domains = <&spm 8>;
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++			port@0 {
++				reg = <0>;
++				camsv0_ep: endpoint {
++					remote-endpoint = <&seninf_out0_ep>;
++				};
++			};
++		};
++	};
++
++	camsv1: camsv@1a051510 {
++		compatible = "mediatek,mt8183-camsv";
++		reg = <0 0x1a051510 0 0x40>,
++		      <0 0x1a051020 0 0x28>,
++		      <0 0x1a051220 0 0x90>;
++		interrupts = <0 259 8>;
++		clocks = <&camsys CLK_CAM_CAM>, <&camsys CLK_CAM_CAMTG>,
++			 <&camsys CLK_CAM_CAMSV1>;
++		clock-names = "cam", "camtg", "camsv";
++		iommus = <&iommu 203>, <&iommu 204>, <&iommu 205>, <&iommu 192>;
++		power-domains = <&spm 8>;
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++			port@0 {
++				reg = <0>;
++				camsv1_ep: endpoint {
++					remote-endpoint = <&seninf_out1_ep>;
++				};
++			};
++		};
++	};
++};
++
+ #include "mt6771-seewo-xp11h-lk-compat.dtsi"

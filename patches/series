@@ -89,3 +89,7 @@
 0094-arm64-dts-mediatek-xp11h-i2c6-pinmux-i2c1-alsps-flash-led.patch
 0095-iio-light-add-Everlight-EM3071x-ALS-PS-driver.patch
 0096-arm64-dts-mediatek-xp11h-add-speaker-amp-enable-gpio.patch
+0097-media-v4l2-subdev-enable-the-streams-API.patch
+0098-media-i2c-add-GalaxyCore-GC8034-sensor-driver.patch
+0099-media-i2c-imx214-add-blanking-and-gain-controls.patch
+0100-arm64-dts-mediatek-xp11h-add-IMX214-GC8034-SENINF-CAMSV.patch

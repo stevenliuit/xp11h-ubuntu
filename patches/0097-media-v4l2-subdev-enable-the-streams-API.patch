@@ -1,0 +1,23 @@
+From: xp11h-port <xp11h-port@localhost>
+Date: Sun, 27 Dec 2026 12:45:00 +0800
+Subject: [PATCH] media: v4l2-subdev: enable the streams API by default
+
+The mainline kernel still guards the subdev streams/routing uAPI behind
+'v4l2_subdev_enable_streams_api = false'.  libcamera's simple pipeline needs
+V4L2_SUBDEV_CAP_STREAMS and the routing ioctls to discover the seninf's
+internal routes (otherwise both sensors are mapped to the first CAMSV video
+node).  Turn the switch on, like the mt8183-camera patch set does.
+---
+diff --git a/drivers/media/v4l2-core/v4l2-subdev.c b/drivers/media/v4l2-core/v4l2-subdev.c
+index 01c1fe370..9ea485d99 100644
+--- a/drivers/media/v4l2-core/v4l2-subdev.c
++++ b/drivers/media/v4l2-core/v4l2-subdev.c
+@@ -32,7 +32,7 @@
+  * 'v4l2_subdev_enable_streams_api' to 1 below.
+  */
+ 
+-static bool v4l2_subdev_enable_streams_api;
++static bool v4l2_subdev_enable_streams_api = true;
+ #endif
+ 
+ /*

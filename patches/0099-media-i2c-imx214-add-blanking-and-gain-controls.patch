@@ -1,0 +1,108 @@
+From: xp11h-port <xp11h-port@localhost>
+Date: Sun, 27 Dec 2026 12:47:00 +0800
+Subject: [PATCH] media: i2c: imx214: add blanking and gain controls, keep only 1080p
+
+libcamera's legacy CameraSensor requires V4L2_CID_VBLANK, V4L2_CID_HBLANK and
+V4L2_CID_ANALOGUE_GAIN; add them for the 1920x1080 mode (frame length 0x0340,
+line length 0x0342, analogue gain 0x0204).  Drop the 4096x2304 mode from the
+mode list: libcamera's simple pipeline always uses the largest mode and the
+CPU software ISP cannot sustain 4096x2304 together with the CAMSV 8-bit
+output.  The XP11H IMX214 runs at 1920x1080, 30 fps, 4 lanes, 600 MHz link.
+---
+diff --git a/drivers/media/i2c/imx214.c b/drivers/media/i2c/imx214.c
+index ea5e29432..a4e5231e8 100644
+--- a/drivers/media/i2c/imx214.c
++++ b/drivers/media/i2c/imx214.c
+@@ -43,6 +43,16 @@
+ #define IMX214_EXPOSURE_MAX		3184
+ #define IMX214_EXPOSURE_STEP		1
+ #define IMX214_EXPOSURE_DEFAULT		3184
++
++/* 1920x1080 mode timing, used for the VBLANK/HBLANK controls */
++#define IMX214_MODE_WIDTH		1920
++#define IMX214_MODE_HEIGHT		1080
++#define IMX214_FRAME_LENGTH_DEFAULT	3194
++#define IMX214_LINE_LENGTH_DEFAULT	5008
++#define IMX214_VBLANK_DEFAULT		(IMX214_FRAME_LENGTH_DEFAULT - IMX214_MODE_HEIGHT)
++#define IMX214_VBLANK_MAX		4096
++#define IMX214_HBLANK_DEFAULT		(IMX214_LINE_LENGTH_DEFAULT - IMX214_MODE_WIDTH)
++#define IMX214_ANALOG_GAIN_MAX		448
+ #define IMX214_REG_EXPOSURE_RATIO	CCI_REG8(0x0222)
+ #define IMX214_REG_SHORT_EXPOSURE	CCI_REG16(0x0224)
+ 
+@@ -190,6 +200,9 @@ struct imx214 {
+ 	struct v4l2_ctrl *pixel_rate;
+ 	struct v4l2_ctrl *link_freq;
+ 	struct v4l2_ctrl *exposure;
++	struct v4l2_ctrl *vblank;
++	struct v4l2_ctrl *hblank;
++	struct v4l2_ctrl *analogue_gain;
+ 	struct v4l2_ctrl *unit_size;
+ 
+ 	struct regulator_bulk_data	supplies[IMX214_NUM_SUPPLIES];
+@@ -467,12 +480,6 @@ static const struct imx214_mode {
+ 	unsigned int num_of_regs;
+ 	const struct cci_reg_sequence *reg_table;
+ } imx214_modes[] = {
+-	{
+-		.width = 4096,
+-		.height = 2304,
+-		.num_of_regs = ARRAY_SIZE(mode_4096x2304),
+-		.reg_table = mode_4096x2304,
+-	},
+ 	{
+ 		.width = 1920,
+ 		.height = 1080,
+@@ -692,6 +699,20 @@ static int imx214_set_ctrl(struct v4l2_ctrl *ctrl)
+ 		cci_write(imx214->regmap, IMX214_REG_EXPOSURE, ctrl->val, &ret);
+ 		break;
+ 
++	case V4L2_CID_VBLANK:
++		cci_write(imx214->regmap, IMX214_REG_FRM_LENGTH_LINES,
++			  ctrl->val + IMX214_MODE_HEIGHT, &ret);
++		break;
++
++	case V4L2_CID_HBLANK:
++		cci_write(imx214->regmap, IMX214_REG_LINE_LENGTH_PCK,
++			  ctrl->val + IMX214_MODE_WIDTH, &ret);
++		break;
++
++	case V4L2_CID_ANALOGUE_GAIN:
++		cci_write(imx214->regmap, IMX214_REG_ANALOG_GAIN, ctrl->val, &ret);
++		break;
++
+ 	default:
+ 		ret = -EINVAL;
+ 	}
+@@ -723,7 +744,7 @@ static int imx214_ctrls_init(struct imx214 *imx214)
+ 		return ret;
+ 
+ 	ctrl_hdlr = &imx214->ctrls;
+-	ret = v4l2_ctrl_handler_init(&imx214->ctrls, 6);
++	ret = v4l2_ctrl_handler_init(&imx214->ctrls, 9);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -756,6 +777,22 @@ static int imx214_ctrls_init(struct imx214 *imx214)
+ 					     IMX214_EXPOSURE_STEP,
+ 					     IMX214_EXPOSURE_DEFAULT);
+ 
++	imx214->vblank = v4l2_ctrl_new_std(ctrl_hdlr, &imx214_ctrl_ops,
++					     V4L2_CID_VBLANK,
++					     IMX214_VBLANK_DEFAULT,
++					     IMX214_VBLANK_MAX, 1,
++					     IMX214_VBLANK_DEFAULT);
++
++	imx214->hblank = v4l2_ctrl_new_std(ctrl_hdlr, &imx214_ctrl_ops,
++					     V4L2_CID_HBLANK,
++					     IMX214_HBLANK_DEFAULT,
++					     IMX214_HBLANK_DEFAULT, 1,
++					     IMX214_HBLANK_DEFAULT);
++
++	imx214->analogue_gain = v4l2_ctrl_new_std(ctrl_hdlr, &imx214_ctrl_ops,
++						    V4L2_CID_ANALOGUE_GAIN,
++						    0, IMX214_ANALOG_GAIN_MAX, 1, 0);
++
+ 	imx214->unit_size = v4l2_ctrl_new_std_compound(ctrl_hdlr,
+ 				NULL,
+ 				V4L2_CID_UNIT_CELL_SIZE,
