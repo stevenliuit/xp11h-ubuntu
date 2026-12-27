@@ -1,4 +1,4 @@
-# XP11H 移植状态（2026-12-26）
+# XP11H 移植状态（2026-12-27）
 
 > 本文件是当前状态摘要。完整过程与实测记录见 `docs/xp11h-port.md`；
 > 刷机见 `FLASHING.md`。
@@ -7,7 +7,7 @@
 
 | 子系统 | 状态 | 说明 |
 |---|---|---|
-| 内核 | ✅ | 6.12.114 mainline + `patches/0001..0095`，`LOCALVERSION=-xp11h-wifi1`，当前构建 `#21` |
+| 内核 | ✅ | 6.12.114 mainline + `patches/0001..0096`，`LOCALVERSION=-xp11h-wifi1`，当前构建 `#21` |
 | 启动 | ✅ | **单次启动直接 8 核**：boot p29 = wifi 内核 + 内核直编 DTB（无 mblock 节点）+ initramfs；`smp: Brought up 1 node, 8 CPUs` @0.023s，无需 kexec 两遍启动 |
 | 显示 | ✅ | Himax HX8279D 1200×1920，原厂 153.333 MHz / 1364×1946 时序 = **57.77 Hz**（DRM 显示 `58 153333 …`），无花屏/闪烁；60 Hz 与 90 Hz 均被面板否决 |
 | 触摸 | ✅ | Goodix GT9110 @ i2c0 0x5d，方向与竖屏匹配 |
@@ -20,14 +20,14 @@
 | Wi‑Fi | ✅ | MT6631 CONSYS；2.4/5 GHz；NVRAM 从 `/mnt/vendor/nvdata/APCFG/APRDEB/WIFI` 加载；`wlan0` 自动连接 192.168.100.174（NM 类型 wifi，connected）。`t1100-wifi-start` 已修启动竞态（等 boot-work PWR_ON 完成再 func-on，`t1100_pwr_on_done=1`） |
 | 蓝牙 | ⚠️ 部分 | 经典 BR/EDR 正常；工厂 BD 地址通过 HCI 0xFC1A 恢复；**BLE 扫描被控制器拒绝**（0x12 Command Disallowed） |
 | 音量键/电源键 | ✅ | 音量- = KPD（`xp11h_kpd`），音量+ = PMIC HOMEKEY（`KEY_VOLUMEUP`），电源 = PWRKEY |
-| 声卡/PipeWire | ✅ | `mt6771-mt6358` 声卡；PipeWire/WirePlumber 以 root 运行；音量键可调音量 |
-| 麦克风（录音） | ✅ | 录音设备 `pcmC0D1c`，PipeWire source “MT6358 microphone”；`pw-record` 实测有信号（默认增益偏小） |
-| 扬声器 | ✅ | 用户实测扬声器已有声音（RT5509 驱动 `patches/0091`/`0092` 已编入模块；芯片 i2c6 0x34 仍无 ACK，具体出声路径待进一步确认） |
+| 声卡/PipeWire | ✅ | `mt6771-mt6358` 声卡；PipeWire 用自定义 sink 32（`alsa_speaker` → `hw:0,0`，显示名 “XP11H Speaker / Headphones”）+ source 33（`alsa_mic` → `hw:0,1`，“XP11H Microphone”），均为默认设备；WirePlumber 的 ALSA card 自动设备已由 `51-disable-alsa-card.conf` 禁用（不再出现重复的 `stereo-fallback` sink）；已装 `alsa-utils`（`amixer`）；音量键可调音量 |
+| 麦克风（录音） | ✅ | 录音设备 `pcmC0D1c`，PipeWire source “XP11H Microphone”；`pw-record` 实测有信号（默认增益偏小） |
+| 扬声器 | ✅ | 根本原因是外置功放使能 **GPIO177**（stock DT `extamp_pullhigh/low`）：DT 把 `amp-gpios = <&pio 177 GPIO_ACTIVE_HIGH>` 交给 `mt6771-mt6358` machine driver（`patches/0096`），由 DAPM `Speaker Amp` widget 在播放时拉高、停播时拉低（实测播放中 `gpio-689 out hi`、空闲 `out lo`）；MT6358 LoudSPK 模拟输出 → 外置功放 → 扬声器，冷启动实测外放正常。RT5509 驱动（`patches/0091`/`0092`）保留但非必需（芯片 i2c6 0x34 仍无 ACK） |
 | 手电筒 | ✅ | MT6370 flash LED 驱动（`CONFIG_LEDS_MT6370_FLASH=y`）+ DT 节点 → `/sys/class/leds/white:flash`（`max_brightness=39`）；sysfs 写入会置位 `FLEDEN`(0x17E)=0x0b / `FLEDITOR` 电流寄存器，Phosh 的 torch-manager 按 `*:flash*` 自动发现。**用户已确认手电筒可用** |
 | 重力感应/旋转 | ✅ | MPU-6500（0x68，现在与 EM3071x 一起挂在 `i2c-gpio-1` 位操作总线：GPIO81=SDA1、GPIO84=SCL1）+ iio-sensor-proxy 无 IRQ 轮询；方向矩阵走 udev 规则 `90-xp11h-accel-mount.rules`（`0,1,0;-1,0,0;0,0,1`），用户确认方向正确；`xp11h-accel.service` 必须保持 disabled |
 | SD 卡 | ✅ | MSDC1（`mmc@11240000`）已启用，4-bit UHS-I，卡检测 GPIO3 |
 | Docker | ✅ | 已安装 `docker.io` 29.7.2（含 containerd/runc），开机自启；内核开启 Docker 所需 cgroup/netfilter/nft 模块（`configs/xp11h.fragment`）；实测 `Storage Driver: overlayfs`、`Cgroup Driver: systemd`、cgroup v2、`--memory 64m --cpus 1`、默认 bridge（172.17.0.2）与自定义 bridge 网络（172.18.0.2）容器运行正常。**未开启 VXLAN/IPVLAN**（见下方 ABI 说明） |
-| 3.5mm 耳机孔 | ❌ | 原厂 `mediatek,pmic-accdet`（MT6358 accdet）无 mainline 驱动；ACCDET 寄存器已确认可经 pwrap regmap 读写，待移植检测/换路驱动 |
+| 3.5mm 耳机孔 | ✅（3 段耳机实测；4 段带麦未测） | 外置模块 `xp11h_accdet`（MT6358 ACCDET 常开 PWM + 100 ms 轮询 `STATE_RG` + 600 ms 去抖，`/sys/class/input/event*/device/jack_state` 暴露 `none/headphone/headset`，并上报 input `SW_HEADPHONE_INSERT`/`SW_MICROPHONE_INSERT`；`updates/accdet/xp11h_accdet.ko`，`modules-load.d/xp11h-accdet.conf` 开机自动加载）。用户态 `xp11h-jackd` 服务监听状态自动切换 MT6358 mixer：外放（`HPL/HPR Mux=LoudSPK Playback`、`Speaker Switch=on`）/耳机（`Speaker Switch=off`、`HPL/HPR Mux=Audio Playback`、`Headphone Volume=14,14`）。用户实测：自动切到耳机出声、拔出自动回外放出声、冷启动外放正常。4 段带麦耳机的麦克风通路尚未实测 |
 | 光感/距离（EM3071x） | ✅ | Everlight EM3071x ALS/PS 已可用：芯片 7-bit 地址 **0x24**（stock DT 的 0x49 是 8-bit 写地址），ID 寄存器 0x00=0x31。发现 mainline `i2c-mt65xx` 控制器对 0x24/0x49 都 NACK，而同一 GPIO81/84 上改用 `i2c-gpio` 位操作后 MPU-6500 与 EM3071x 都正常（`patches/0094`）。新增 IIO 驱动 `drivers/iio/light/em3071x.c`（`patches/0095`，`CONFIG_EM3071X=m`，模块 `updates/em3071x/em3071x.ko`）：`in_illuminance_raw`（12-bit）+ `in_illuminance_scale=0.7`、`in_proximity_raw`；`iio-sensor-proxy` 实测 `HasAmbientLight=true`、`LightLevelUnit=lux`、`HasProximity=true`（配 udev 规则 `90-xp11h-em3071x.rules` 的 `PROXIMITY_NEAR_LEVEL="100"`） |
 | 红外护眼发射（IR TX） | ❌ | `irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ MT6370 `irtx_ldo` 尚未适配（光感/距离已修好，护眼屏幕色温/IR 发射待做） |
 | 前后摄像头 | ❌ | 未适配：mainline 6.12 没有 MT6771 的 camsys/ISP 驱动；vendor 相机库显示 sensor 为 GC13023（`libCamera_gc13023mipiraw_*`），移植量很大 |
@@ -38,15 +38,17 @@
 
 ```
 上电
- └─ LK 启动 boot 分区（p29）：boot_xp11h_wifi8_docker4_em3071x.img（sha256 81bac3f3…fbcbc）
+ └─ LK 启动 boot 分区（p29）：boot_xp11h_wifi8_docker4_amp177.img（sha256 15786232…ee454）
      ├─ Image-docker4（6.12.114-xp11h-wifi1，#21，Wi‑Fi/蓝牙/声卡/加速计/Docker/LED 全部内建或随 rootfs 模块）
-     ├─ mt6771-seewo-xp11h.dtb（内核直接编译，带 lk-compat，不含 mblock-* 节点；传感器走 i2c-gpio-1，见 patches/0094）
+     ├─ mt6771-seewo-xp11h.dtb（内核直接编译，带 lk-compat，不含 mblock-* 节点；传感器走 i2c-gpio-1（0094），声卡带 amp-gpios GPIO177（0096））
      ├─ initramfs（RNDIS 网络 + 首启扩容）
      └─ cmdline: ... maxcpus=8 regulator_ignore_unused ramoops.mem_size=0 ramoops.console_size=0
          └─ rootfs（mmcblk0p37）
              ├─ t1100-wifi-early.service（wmt_drv 加载 ROMv4 补丁 → 等 WMT_OPID_PWR_ON → func-on → wlan0）
              ├─ t1100-bt.service（After wifi-early，hci0，工厂 BD 地址）
+             ├─ modules-load.d/xp11h-accdet.conf → xp11h_accdet（MT6358 ACCDET 耳机检测）
              ├─ xp11h-audio-mixer.service（声卡路由）
+             ├─ xp11h-jackd.service（按耳机插拔状态自动切换外放/耳机 mixer）
              ├─ iio-sensor-proxy.service（MPU-6500 轮询 + Phosh 旋转 + EM3071x 光感/距离；xp11h-accel.service disabled）
              ├─ systemd-timesyncd.service（After dbus.socket 启动失败时按 3s 重试，最终 active）
              ├─ accounts-daemon.service（After systemd-logind，避免 /run/systemd/seats 竞态）
@@ -103,14 +105,15 @@ vendor 的 `wlan_drv_gen3.ko` / `wmt_drv.ko` / `t1100_bt.ko` 是预编译模块�
 | 0093 | power: supply: mt6370-charger：ICHG=2 A，BC12 后按端口类型设 IAICR（DCP 2 A / CDP、Samsung 1.5 A / SDP 0.5 A） |
 | 0094 | DTS：i2c6 pinmux(GPIO11/12 func3)+400 kHz；i2c1 关闭、GPIO81/84 改 i2c-gpio-1 位操作总线承载 MPU-6500 + EM3071x(0x24)；MT6370 flashlight 节点（`white:flash`） |
 | 0095 | iio: light: Everlight EM3071x ALS/PS 驱动（IIO_LIGHT + IIO_PROXIMITY，`CONFIG_EM3071X=m`） |
+| 0096 | DTS：声卡节点加 `amp-gpios = <&pio 177 GPIO_ACTIVE_HIGH>`，由 DAPM Speaker Amp widget 控制外置功放使能 GPIO177 |
 
 （0001–0082 为原 T1100 项目的补丁，同 SoC 通用基础设施。）
 
 ## 已知缺口 / 待做
 
 1. 红外护眼发射（IR TX）：光感/距离（EM3071x ALS/PS）已修好并接入 iio-sensor-proxy；但 `irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo` 的 IR LED 发射尚未适配（屏幕色温/护眼 IR 部分待做）。
-2. 3.5mm 耳机 accdet：需移植 MT6358 accdet（参考 OPPO 内核 `drivers/misc/mediatek/accdet/mt6358/`；ACCDET 寄存器可经 `1000d000.pwrap` regmap 访问，当前 `0x2522=0x700e` 由 codec 初始化，检测/换路驱动未做）。
+2. 4 段带麦耳机的麦克风通路未实测（当前只有 3 段耳机；驱动可识别 `headset` 状态，但 headset mic 的 PGA/ADC 路由尚未验证）；耳机按键/线控未做。
 3. 前后摄像头：mainline 无 MT6771 camsys/ISP，sensor 为 GC13023，需要移植整条 camsys/ISP/CCU 栈，工作量最大。
 4. BLE 扫描：控制器拒绝 LE 扫描（需 MTK 私有初始化）。
-5. RT5509 i2c6 0x34 仍无 ACK（尽管扬声器已出声，根因待查）。
-6. 新一轮 rootfs 镜像（含 em3071x.ko/i2c-gpio 配置）尚未替换 Release 中正在上传的 55882348 镜像；当前 p29 新 boot（81bac3…）需配合含 `updates/em3071x/em3071x.ko` 的 rootfs。
+5. RT5509 i2c6 0x34 仍无 ACK（不影响扬声器：外放实际走 MT6358 LoudSPK + 外置功放 GPIO177）。
+6. 新一轮 rootfs 镜像（含 em3071x.ko/i2c-gpio、accdet、jackd、单 sink 清理和 `alsa-utils`）尚未替换 Release 的 55882348 镜像；当前 p29 新 boot（`15786232…`，amp177 DTB）需要配合含上述改动的新 rootfs，Release 旧 boot/rootfs 配对仍可用（无 EM3071x/ACCDET/jackd）。

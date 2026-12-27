@@ -675,3 +675,76 @@ XP11H 的喇叭不是接在 MT6358 的模拟 SPK 脚上，而是 **Richtek RT550
 - 耳机 3.5mm：MT6358 accdet。已验证 ACCDET 寄存器可经 `/sys/kernel/debug/regmap/1000d000.pwrap/registers` 读写（0x2522 CON13=0x700e 由 codec probe 写入；0x2524 STATE=0x70ff；0x2520 IRQ_STS），OPPO 参考驱动在 `drivers/misc/mediatek/accdet/mt6358/`（accdet.c 78 KB，含 PWM/debounce/校准/状态机），mainline 有结构相似的 `sound/soc/codecs/mt6359-accdet.c`（但 MT6359 ACCDET 基址 0x2688，MT6358 在 0x2508）。需要移植/精简一套 MT6358 accdet 驱动（可先做轮询版），并在 UCM 加 Headphone 设备、在声卡驱动注册 jack kcontrol 完成自动换路。
 - 前后摄像头：MT6771 camsys/ISP/CCU 栈在 mainline 完全缺失（OPPO 4.19 参考），sensor 为 GC13023，需整栈移植，工作量最大。
 - IR 护眼发射（irtx_pwm + irtx_ldo）仍未做。
+
+### 8.10 2026-12-27：外放根因 GPIO177、ACCDET 耳机检测与自动换路、单 sink 清理
+
+**外放终于稳定出声：外置功放使能是 GPIO177（`patches/0096`）**
+- 之前一直以为喇叭走 RT5509 smart PA；实际硬件是 **MT6358 LoudSPK 模拟输出 → 外置功放 → 扬声器**，
+  该外置功放的使能脚是 stock DT 里的 `extamp_pullhigh` / `extamp_pulllow`：**GPIO177**。
+  实测在播放 MT6358 LoudSPK 通路（`HPL/HPR Mux = LoudSPK Playback`、`Speaker Switch = on`，
+  DAPM `Speaker`/`Speaker Amp` 为 On）的同时用 `xp11h-gpio` 把 GPIO177 拉高，用户确认扬声器立即出声；
+  拉低后无声。之前所谓“扬声器出声但路径不明”就是缺少这个使能。
+- 修复：`patches/0096` 在 DTS 声卡节点加 `amp-gpios = <&pio 177 GPIO_ACTIVE_HIGH>`；
+  machine driver（`patches/0057`/`0071`）本来就有 DAPM `Speaker Amp` widget，
+  `SND_SOC_DAPM_PRE_PMU` 拉高 GPIO、`SND_SOC_DAPM_POST_PMD` 拉低。实测：
+  - probe 后 `/sys/kernel/debug/gpio`：`gpio-689 ( |amp ) out lo`（空闲低）；
+  - 播放中：DAPM `Speaker: On in 2 out 1`、`Speaker Amp: On in 2 out 1`，`gpio-689 out hi`，
+    codec 寄存器 `2408=35f9`、`2416=011b`；停播后 DAPM 断电、GPIO 回到 `out lo`。
+  - 注意声卡 pin switch `Speaker Switch` 必须做一次 **off → on** 才会刷新 DAPM 状态；
+    `xp11h-jackd` 以及开机脚本都按此顺序操作。
+- 新 boot：`boot_xp11h_wifi8_docker4_amp177.img`（32 MiB，sha256
+  `157862323a5a46cb90b55b6fe95230ca2d92119fea0769451657ade1dbcee454`，已刷 p29；内核仍 `Image-docker4` #21，
+  仅 DTB 增加 `amp-gpios`）。刷前备份 `/root/boot-p29-em3071x-backup.img`（`81bac3f3…fbcbc`）。
+- 用户实测：冷启动后播放测试音，扬声器正常出声。RT5509 驱动（0091/0092）保留但非必需，i2c6 0x34 无 ACK 不再阻塞外放。
+
+**MT6358 ACCDET 耳机检测（外置模块 `xp11h_accdet`）**
+- 不移植完整 OPPO 中断状态机，采用“ACCDET 常开 PWM + 轮询 STATE_RG + 软件去抖”方案：
+  - 通过 `mediatek,mt6358` MFD 的 regmap（pwrap）初始化 ACCDET：`CTRL(0x250a)=1`、`SWCTRL(0x250c)=0x707`；
+    `STATE_RG(0x2524)` 高字节 `AB`：`0x70ff`（AB=3）=未插、`0x7000`（AB=0）=3 段耳机；
+    插入/拔出瞬间会有 `0x7055`/`0x70fc` 等抖动值；
+  - 每 100 ms 轮询一次，连续 600 ms 稳定后才更新状态；输入设备名 `xp11h-accdet`，
+    上报 `EV_SW` 的 `SW_HEADPHONE_INSERT` / `SW_MICROPHONE_INSERT`；
+  - sysfs（input 设备目录）暴露 `jack_state`（`none`/`headphone`/`headset`）、`headphone`、`headset_mic`。
+- 源码在 `rootfs-overlay/usr/src/xp11h-accdet/`，模块 `updates/accdet/xp11h_accdet.ko`
+  （`rootfs-overlay/lib/modules/6.12.114-xp11h-wifi1/updates/accdet/`），
+  `/etc/modules-load.d/xp11h-accdet.conf` 写 `xp11h_accdet`，开机自动加载（冷启动实测已加载）。
+- 实测 3 段耳机：未插 `0x70ff` → `none`；插入 `0x7000` → `headphone`；拔出回 `none`。
+  偶见插拔抖动短暂报 `headset` 后稳定为 `headphone`，去抖与 daemon 均能正确处理。
+  **4 段带麦耳机的麦克风通路尚未实测**（当前只有 3 段耳机）。
+
+**自动换路 `xp11h-jackd`（root，systemd 常驻）**
+- `rootfs-overlay/usr/local/sbin/xp11h-jackd` 每 150 ms 读取 `xp11h-accdet` 的 `jack_state`，
+  状态变化时用 `amixer -c 0` 切换 MT6358 mixer：
+  - `none`（外放）：`HPL Mux`/`HPR Mux` = `LoudSPK Playback`，再 `Speaker Switch=off` → `on`
+    （DAPM 上电后由驱动拉高 GPIO177）；
+  - `headphone`/`headset`（耳机）：先 `Speaker Switch=off`（DAPM 断开功放并拉低 GPIO177），
+    再 `HPL Mux`/`HPR Mux` = `Audio Playback`，`Headphone Volume` = `14,14`。
+- 服务 `xp11h-jackd.service` 已 enable（After sound.target / xp11h-audio-mixer.service），
+  `alsa-utils` 已写入 `configs/rootfs-packages.txt`。
+- 实测完整链路（用户听音确认）：
+  1. 冷启动未插耳机：jackd 记录 `jack=none -> mixer updated`，外放播放正常；
+  2. 插入 3 段耳机：自动 `headset → headphone` 切换 mixer（`Speaker Switch=off`、`HPL/HPR Mux=2`、
+     `Headphone Volume=14,14`），播放时 DAPM `HPL Mux`/`Headphone L` On、`Speaker`/`Speaker Amp` Off、
+     GPIO177 保持 `lo`，用户确认**耳机有声音**；
+  3. 拔出耳机：自动 `jack=none -> mixer updated`，恢复 `LoudSPK Playback` + `Speaker Switch=on`，
+     播放时 DAPM `Speaker`/`Speaker Amp` On、GPIO177 `hi`，用户确认**扬声器有声音**。
+
+**单 sink 清理（PipeWire/WirePlumber）**
+- 之前同时存在自定义 sink 32（`alsa_speaker`，`hw:0,0`）和 WirePlumber 给声卡自动建的 ACP
+  `stereo-fallback` sink（ID 53/57 等），容易混淆默认设备与音量。
+- 删除 `rootfs-overlay/etc/wireplumber/wireplumber.conf.d/52-auto-profile.conf`，
+  新增 `51-disable-alsa-card.conf`：`monitor.alsa.rules` 匹配 `device.name = "~alsa_card.*"` 并设
+  `device.disabled = true`，禁止 WirePlumber 为该声卡建 ACP 设备/节点。
+- 更新 `51-alsa-sink.conf` 描述为 **“XP11H Speaker / Headphones”**，`52-alsa-mic.conf` 描述为
+  **“XP11H Microphone”**；`node.name` 仍为 `alsa_speaker`/`alsa_mic`，默认设备保持 sink 32 + source 33。
+- 实测重启 PipeWire/WirePlumber 后 `wpctl status`：Audio 下仅 1 个 sink（32，带 `*` 默认）和
+  1 个 source（33，带 `*` 默认），无多余 ACP sink；冷启动后同样只有这两个设备且默认配置为 `alsa_speaker`。
+- 测试音播放方法（admin 用户会话）：
+  `runuser -u admin -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus pw-play --target=32 /tmp/test_tone.wav`
+  （root 直接跑会在 root 会话下找不到 admin 的 PipeWire 实例）。
+
+**当前镜像状态（2026-12-27）**
+- 设备 boot p29 = `boot_xp11h_wifi8_docker4_amp177.img`（`15786232…ee454`）；rootfs 已含 EM3071x、ACCDET、
+  jackd、单 sink 配置与 `alsa-utils`，但尚未重新打包上传 Release。
+- Release `v2026.12.26` 仍是旧配对：boot `88cbaf2c…` + rootfs `55882348…`（不含 EM3071x/ACCDET/GPIO177 功放/单 sink 清理）。
+- 下一步：前后摄像头（MT6771 camsys/ISP/CCU + GC13023 移植评估），以及 IR 护眼发射（irtx_pwm + irtx_ldo）。

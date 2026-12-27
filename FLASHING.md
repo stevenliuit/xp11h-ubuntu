@@ -3,13 +3,15 @@
 设备：Seewo XP11H（MT6771/MT8788，10.1" 1200×1920，eMMC 120 GiB）。
 镜像日期：2026-12-26（晚版：单次启动 8 核 + admin/uim 拼音/Chrome/旋转/息屏/时区 NTP/Docker/手电筒/充电 2 A）。
 
-> **2026-12-27 更新**：仓库已加入 EM3071x 光感/距离驱动（`patches/0095`）与传感器 `i2c-gpio` 总线（`patches/0094`），
-> 对应新 boot `boot_xp11h_wifi8_docker4_em3071x.img`（sha256 `81bac3f3fc3b02f5e0ec481524e1c166c2331c63f070c8edb7fccfbc539fbcbc`）
-> + rootfs 里的 `updates/em3071x/em3071x.ko` + `90-xp11h-em3071x.rules`（当前设备已是该状态）。
-> 本页 Release 资产（boot `88cbaf2c…` + rootfs `55882348…`）是配套的上一版（无 EM3071x，其余功能相同）；
-> 含 EM3071x 的新 rootfs 会在耳机/后续修复完成后重新打包上传。若只升级光感：刷 `81bac3…` boot 并把
-> `em3071x.ko` 放到 `/lib/modules/6.12.114-xp11h-wifi1/updates/em3071x/`、加 udev 规则后 `depmod -a` 重启。
-> 手电筒已由用户确认可用。
+> **2026-12-27 更新**：仓库已加入 EM3071x 光感/距离驱动（`patches/0095`）与传感器 `i2c-gpio` 总线（`patches/0094`）、
+> 外置功放使能 GPIO177（`patches/0096`）、MT6358 ACCDET 耳机检测模块 `xp11h_accdet`、自动换路服务 `xp11h-jackd`，
+> 并清理了 PipeWire 双 sink（仅保留自定义 sink/source；rootfs 包补 `alsa-utils`）。
+> 当前设备 boot p29 为 `boot_xp11h_wifi8_docker4_amp177.img`（sha256 `157862323a5a46cb90b55b6fe95230ca2d92119fea0769451657ade1dbcee454`，
+> 在 `81bac3…` EM3071x DTB 基础上加 `amp-gpios`），对应 rootfs 内含 `updates/em3071x/`、`updates/accdet/`、
+> `etc/modules-load.d/xp11h-accdet.conf`、`xp11h-jackd`、`etc/wireplumber/wireplumber.conf.d/51-disable-alsa-card.conf` 等。
+> 本页 Release 资产（boot `88cbaf2c…` + rootfs `55882348…`）仍是配套的上一版（无 EM3071x/ACCDET/GPIO177 功放/单 sink 清理，其余功能相同）；
+> 含以上全部修复的新 rootfs 会在后续重新打包上传。若只手动升级当前设备：刷新 boot 并把 `updates/em3071x/em3071x.ko`、
+> `updates/accdet/xp11h_accdet.ko` 及对应配置/服务/udev 规则放进 rootfs 后 `depmod -a` 重启。手电筒已由用户确认可用。
 
 ## 需要刷写的分区（只有两个）
 
@@ -120,9 +122,9 @@ sync && reboot
 
 - 手电筒：系统侧 `white:flash` 已就绪，物理发光待目视确认。
 - 护眼 EM3071x（IR 光感/距离传感器）：stock 内核能探测，mainline i2c1 0x49 无 ACK；DT 节点已加（`patches/0094`），尚无 mainline 驱动；IR TX（irtx_pwm）也未做。
-- 3.5mm 耳机孔：原厂 `mediatek,pmic-accdet` 的 MT6358 accdet 驱动 mainline 没有。
+- 3.5mm 耳机孔：3 段耳机已可用（`xp11h_accdet` + `xp11h-jackd` 自动切外放/耳机，用户实测出声）；4 段带麦耳机麦克风通路未测，线控按键未做。
 - 前后摄像头：均未适配（mainline 6.12 没有 MT6771 的 camsys/ISP 驱动；vendor 相机库显示 GC13023）。
 - BLE：控制器固件拒绝 LE 扫描（`0x12 Command Disallowed`），纯 BLE 遥控器搜不到；经典蓝牙与工厂 BD 地址正常。
-- RT5509 i2c6 0x34 仍无 ACK（虽然用户实测扬声器已有声音，具体路径/根因待查）。
+- RT5509 i2c6 0x34 仍无 ACK；扬声器实际由 MT6358 LoudSPK + 外置功放（使能 GPIO177，已由 DAPM `Speaker Amp` 经 `amp-gpios` 控制）驱动，RT5509 非必需。
 - Docker overlay(VXLAN)/ipvlan 网络：为保 vendor Wi‑Fi 模块 ABI 未开启（单机 bridge 正常）。
 - 重启时 admin 用户会话退出等待可能让 reboot 命令到真正重启多花约 90s（重启后启动本身 ~10s）。

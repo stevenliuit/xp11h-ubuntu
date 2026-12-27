@@ -9,11 +9,11 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 > 自动启动等都针对 XP11H 适配，文档统一为中文。
 > XP11H 的完整移植记录见 `docs/xp11h-port.md`，刷机见 `FLASHING.md`。
 
-## 当前状态（2026-12-26）
+## 当前状态（2026-12-27）
 
 | 项目 | 状态 |
 |---|---|
-| 内核 | 6.12.114（mainline + `patches/0001..0095`，`LOCALVERSION=-xp11h-wifi1`） |
+| 内核 | 6.12.114（mainline + `patches/0001..0096`，`LOCALVERSION=-xp11h-wifi1`） |
 | 启动 | **单次启动直接 8 核**：boot p29 放 wifi 内核 + 内核直编 DTB（无 mblock）+ initramfs，不再 kexec 两遍启动 |
 | 显示 | 1200×1920 竖屏（Himax HX8279D），原厂 153.333 MHz 时序 = **57.77 Hz**（60 Hz/90 Hz 会花屏/闪烁，面板不支持） |
 | 触摸 | Goodix GT9110（方向已校准） |
@@ -21,9 +21,9 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 | Wi‑Fi | MT6631（CONSYS），2.4G/5G，自动连接；启动竞态已修（等 wmt_drv PWR_ON 完成再开 WLAN） |
 | 蓝牙 | 经典 BR/EDR 正常；**BLE 扫描被控制器固件拒绝**（0x12 Command Disallowed）；出厂 BD 地址已恢复（HCI 0xFC1A） |
 | 音量/电源键 | 音量- = KPD（`xp11h_kpd`），音量+ = PMIC HOMEKEY（`KEY_VOLUMEUP`），电源 = PWRKEY |
-| 声卡/麦克风 | MT6771 AFE + MT6358 codec（`mt6771-mt6358`），录音实测有信号 |
-| 扬声器 | 用户实测已出声（RT5509 驱动 `patches/0091`/`0092` 已编入；i2c6 0x34 仍无 ACK，根因待查） |
-| 手电筒 | MT6370 flash LED → `/sys/class/leds/white:flash`（Phosh 快捷开关可发现；物理发光待用户确认） |
+| 声卡/麦克风 | MT6771 AFE + MT6358 codec（`mt6771-mt6358`），单 sink “XP11H Speaker / Headphones”（`hw:0,0`）+ 单 source “XP11H Microphone”（`hw:0,1`）；WirePlumber ALSA card 自动设备已禁用，`alsa-utils` 已装；录音实测有信号 |
+| 扬声器 | 用户实测外放正常（含冷启动）：MT6358 LoudSPK → 外置功放，使能脚 **GPIO177** 由 DAPM `Speaker Amp` 控 `amp-gpios`（`patches/0096`），播放时拉高、空闲拉低；RT5509 驱动保留但非必需（i2c6 0x34 仍无 ACK） |
+| 手电筒 | MT6370 flash LED → `/sys/class/leds/white:flash`（Phosh 快捷开关可发现；用户已确认可用） |
 | 重力感应/旋转 | MPU-6500（i2c1 0x68），iio-sensor-proxy 轮询；udev 方向矩阵已校准（Phosh 自动旋转正常） |
 | 充电 | MT6370：充电电流 2 A，输入限流按端口类型（DCP 2 A / CDP 1.5 A / SDP 0.5 A）；实测电池电流约 1.1–1.25 A |
 | 时间 | 时区 `Asia/Shanghai`，NTP 用 aliyun/tencent/cn.pool（默认 ubuntu NTP 本地不通），`System clock synchronized: yes` |
@@ -32,7 +32,7 @@ GPU **Mali-G72 MP3 Bifrost**，10.1" 1200×1920 竖屏，120 GiB eMMC）的移�
 | 系统/键盘 | 默认账户 `admin` / `password`（自动登录，root 可 `sudo -i`，密码 `password`）；Stevia 键盘 + uim 拼音（China (py)）；Chrome 包装脚本无认证弹窗/无 `--no-sandbox` 警告；终端 Monospace 10（btop 25 行） |
 | 光感/距离（EM3071x） | ✅ Everlight EM3071x ALS/PS：芯片地址 0x24；mainline i2c1 控制器不认，改用 GPIO81/84 的 i2c-gpio 位操作总线后 IMU+ALS 都正常；新增 IIO 驱动（`patches/0095`、`updates/em3071x/em3071x.ko`），iio-sensor-proxy 报告 `HasAmbientLight=true`（lux）、`HasProximity=true` |
 | 红外护眼发射（IR TX） | 未适配：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo` |
-| 耳机孔 | 未适配：MT6358 accdet 无 mainline 驱动（寄存器可读写，检测/换路驱动待移植） |
+| 3.5mm 耳机孔 | ✅ 3 段耳机实测：外置 `xp11h_accdet` 模块（MT6358 ACCDET 轮询+去抖+sysfs/input）+ `xp11h-jackd` 自动切换外放/耳机 mixer，插耳机自动出声、拔出自动回外放、冷启动正常；4 段带麦耳机麦克风通路未测 |
 | 前后摄像头 | 未适配：mainline 无 MT6771 camsys/ISP（sensor 为 GC13023） |
 
 ## 目录

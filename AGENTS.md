@@ -26,9 +26,9 @@
 - 加速度计：InvenSense MPU-6500 @ i2c1 0x68（无 INT 线，iio hrtimer 触发）
 - SD 卡：MSDC1（mmc@11240000），卡检测 GPIO3
 - 声卡：MT6771 AFE 0x11220000 + MT6358 codec（`mt6771-mt6358`）
-- 扬声器：Richtek RT5509 smart PA（i2c6 0x34，I2S1 GPIO138/139）— 未适配
-- 红外（护眼）：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ alsps@49（i2c1）— 未适配
-- 3.5mm 耳机孔：原厂 `mediatek,pmic-accdet`（MT6358 accdet）— 未适配
+- 扬声器：MT6358 LoudSPK → 外置功放，使能 GPIO177（DTS `amp-gpios`，`patches/0096`，DAPM `Speaker Amp` 控制）— 已适配
+- 红外（护眼）：EM3071x ALS/PS 已用 i2c-gpio + IIO 驱动修好；IR TX（`irtx@1100d000` + `irtx_pwm`/GPIO90 + `irtx_ldo`）— 未适配
+- 3.5mm 耳机孔：MT6358 ACCDET 外置模块 `xp11h_accdet` + `xp11h-jackd` 自动换路 — 3 段耳机已适配，4 段带麦未测
 
 ## 规则
 
@@ -37,8 +37,8 @@
 2. 不碰 MTK 的 SoC 固件分区；NVRAM 文件（`WIFI`/`WIFI_CUSTOM`/`BT_Addr`）从
    `/mnt/vendor/nvdata/APCFG/APRDEB/` 读取，rootfs 里有副本。
 3. 触摸/显示/按键/声卡/加速计等改动必须**上机实测**后再写进文档。
-4. 避免高风险启动实验：boot 分区里的 base 内核保持可用（`boot_xp11h_cpufreqmod.img`），
-   新内核通过 rootfs 里的 `xp11h-kexec-wifi.service` 自动 kexec 切换。
+4. 避免高风险启动实验：当前为单次启动（boot p29 直接放 wifi 内核 + 内核直编 DTB，不含
+   `mblock-*` 节点 + initramfs）；刷 boot 前备份旧 boot 并核对 sha256。
 5. 文档统一用**中文**，型号统一写 **XP11H**。
 6. 提交原子化：一个提交 = 一件事；提交时写明确路径，不 `git add -A`。
 7. 推送到 `https://github.com/stevenliuit/xp11h-ubuntu`（`origin`）——这是用户仓库；
@@ -54,9 +54,9 @@
 
 ## 已知缺口（待做）
 
-- 扬声器：移植 RT5509 驱动 + MT6358 smart PA I2S 通路（或确认硬件替代方案）
-- 3.5mm 耳机孔：移植 MT6358 accdet 驱动，耳机输出 mux
-- 红外护眼：确认 i2c1 0x49 的 alsps 芯片型号并找 mainline 驱动；IR LED（PWM_A/GPIO90）
+- 前后摄像头：MT6771 camsys/ISP/CCU 栈 + GC13023 移植（mainline 6.12 缺失）
+- 红外护眼发射（IR TX）：`irtx@1100d000` + `irtx_pwm`（PWM_A/GPIO90）+ `irtx_ldo`
+- 4 段带麦耳机：`headset` 状态已能识别，麦克风通路/线控按键未实测
 - BLE：控制器固件拒绝 LE 扫描（0x12 Command Disallowed），需 MTK 私有初始化序列
 
 ### 参考源码（同 SoC，OPPO 开源内核）
