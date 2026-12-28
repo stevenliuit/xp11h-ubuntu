@@ -1,22 +1,9 @@
-# XP11H: libcamera simple IPA tuning (uncalibrated.yaml + diagonal CCM that
-# reduces the reddish/magenta cast of the mtk-seninf/CAMSV 8-bit raw +
-# software ISP pipeline; measured neutral on a grey wall at normal indoor
-# brightness).  The soft ISP AWB subtracts the black level before applying
-# the gains while the debayer subtracts it after them, so the residual tint
-# grows in dim scenes; this matrix is a compromise.
+# XP11H: fixed AWB in ipa_soft_simple.so computes gains from raw sums (the
+# soft ISP applies gains before black-level subtraction). No static CCM hack
+# is needed; keep the standard calibration-free algorithm chain.
 version: 1
 algorithms:
   - BlackLevel:
   - Awb:
-  - Ccm:
-      ccms:
-        - ct: 2800
-          ccm: [ 0.95, 0, 0,
-                 0, 1.0, 0,
-                 0, 0, 0.94 ]
-        - ct: 6500
-          ccm: [ 0.95, 0, 0,
-                 0, 1.0, 0,
-                 0, 0, 0.94 ]
   - Adjust:
   - Agc:

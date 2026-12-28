@@ -1,0 +1,46 @@
+--- a/src/ipa/simple/algorithms/awb.cpp
++++ b/src/ipa/simple/algorithms/awb.cpp
+@@ -77,13 +77,14 @@
+ 	 */
+ 	const uint64_t nPixels = std::accumulate(
+ 		histogram.begin(), histogram.end(), uint64_t(0));
+-	const uint64_t offset = blackLevel * nPixels;
+ 	const uint64_t minValid = 1;
+ 	/*
+-	 * Make sure the sums are at least minValid, while preventing unsigned
+-	 * integer underflow.
++	 * DebayerCpu applies the gains to the raw pixel and subtracts the black
++	 * level afterwards (in the gamma table). To get neutral greys, the AWB
++	 * gains must therefore be computed from the raw sums including the
++	 * black-level pedestal (sum_g / sum_r), not from (sum - black).
+ 	 */
+-	const RGB<uint64_t> sum = stats->sum_.max(offset + minValid) - offset;
++	const RGB<uint64_t> sum = stats->sum_.max(minValid);
+ 
+ 	/*
+ 	 * Calculate red and blue gains for AWB.
+--- a/src/ipa/simple/soft_simple.cpp
++++ b/src/ipa/simple/soft_simple.cpp
+@@ -262,6 +262,22 @@
+ 		<< context_.configuration.agc.againMax
+ 		<< " (" << context_.configuration.agc.againMinStep << ")";
+ 
++	/*
++	 * XP11H: publish a valid initial DebayerParams before the first frame.
++	 * Otherwise SoftwareIsp's debayerParams_ may still hold uninitialized
++	 * memory on the first frame (e.g. blackLevel > 1) and DebayerCpu's
++	 * updateGammaTable() indexes gammaTable_[blackIndex] out of bounds.
++	 */
++	if (params_) {
++		float bl = context_.activeState.blc.level / 255.0f;
++		params_->blackLevel = { { bl, bl, bl } };
++		params_->gamma = 1.0f / context_.activeState.knobs.gamma;
++		params_->contrastExp = 1.0f;
++		params_->gains = { { 1.0f, 1.0f, 1.0f } };
++		params_->combinedMatrix = Matrix<float, 3, 3>::identity();
++		setIspParams.emit();
++	}
++
+ 	return 0;
+ }
+ 
