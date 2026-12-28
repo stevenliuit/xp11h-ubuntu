@@ -1,0 +1,55 @@
+--- a/drivers/iio/light/em3071x.c
++++ b/drivers/iio/light/em3071x.c
+@@ -8,8 +8,9 @@
+  *
+  * ALS: 12-bit result in ALS_DT1 (low 8 bits) / ALS_DT2 (low nibble = high
+  * 4 bits); ALS_CMD = 0x06 enables it (2T/200 ms integration).
+- * PS:  PS_DATA (0x08); config 0xB0 enables the proximity half.
+- * 0xB6 runs both halves at once.
++ * PS:  PS_DATA (0x08); config bits 0xb0 enable the proximity half
++ * (IR emitter). The driver keeps PS off and enables it only for an
++ * explicit proximity read.
+  */
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+@@ -32,7 +33,12 @@
+ #define EM3071X_REG_PS_OFFSET	0x0f
+ 
+ #define EM3071X_CHIP_ID		0x31
+-#define EM3071X_CFG_BOTH	0xb6	/* ALS on (2T/200ms) + PS on */
++/* Register 0x01: bits 0x06 enable ALS (2T/200ms), bits 0xb0 enable PS.
++ * Keep PS (the IR emitter) OFF by default; only pulse it for an explicit
++ * proximity read. */
++#define EM3071X_CFG_ALS		0x06
++#define EM3071X_CFG_PS		0xb0
++#define EM3071X_CFG_BOTH	(EM3071X_CFG_ALS | EM3071X_CFG_PS)
+ #define EM3071X_PS_THDL		0x28	/* 40 */
+ #define EM3071X_PS_THDH		0x23	/* 35 (stock DT values) */
+ 
+@@ -73,7 +79,16 @@
+ 			*val = ((hi & 0x0f) << 8) | lo;
+ 			break;
+ 		case IIO_PROXIMITY:
++			/* Pulse the IR emitter only for this measurement, then
++			 * switch PS back off so it is not probing continuously. */
++			ret = em3071x_write(data, EM3071X_REG_CFG, EM3071X_CFG_BOTH);
++			if (ret < 0) {
++				mutex_unlock(&data->lock);
++				return ret;
++			}
++			msleep(50);
+ 			ret = em3071x_read(data, EM3071X_REG_PS_DATA);
++			em3071x_write(data, EM3071X_REG_CFG, EM3071X_CFG_ALS);
+ 			if (ret < 0) {
+ 				mutex_unlock(&data->lock);
+ 				return ret;
+@@ -150,7 +165,8 @@
+ 	ret = em3071x_write(data, EM3071X_REG_PS_H, EM3071X_PS_THDH);
+ 	if (ret)
+ 		return ret;
+-	ret = em3071x_write(data, EM3071X_REG_CFG, EM3071X_CFG_BOTH);
++	/* ALS on by default (no IR emitter); PS is pulsed on demand only. */
++	ret = em3071x_write(data, EM3071X_REG_CFG, EM3071X_CFG_ALS);
+ 	if (ret)
+ 		return ret;
+ 	/* first ALS integration takes 200 ms */
