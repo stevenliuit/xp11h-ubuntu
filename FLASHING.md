@@ -8,10 +8,10 @@
 > - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 32 MiB，sha256
 >   `46aaf65bd9cc7877b3777264fedb1228c8a26d4caab46780a21f4ccbeb9da049`（内核 `6.12.114-xp11h-wifi1` #27 / `Image-usb2`，
 >   `patches/0001..0104`；DTB 62953 B 含摄像头 + USB-C TCPC/OTG + MT6358 gauge；initramfs 1,937,985 B 含原厂图标的关机充电模式）→ 刷 `boot`（p29）
-> - `xp11h-rootfs-20261227.img.gz` — **不分卷** gzip 单文件，**1,689,147,208 字节**，sha256
->   `ccaaf6fcdb08287d5723b82b37560bb927bba7e31480a0de758fbfe000615061`；
+> - `xp11h-rootfs-20261227.img.gz` — **不分卷** gzip 单文件，**1,689,223,140 字节**，sha256
+>   `dd915744d0e9a5ae501d6e516e18fbee24c78823496d6a55cd2660754ea7ca02`；
 >   解压得到 4528 MiB（4,747,952,128 字节）ext4 镜像，sha256
->   `c351e69f0eec6eb961594018f8fb7ff38029dd9f3a87f8d672e735c622b3d55a` → 刷 `userdata`（p37）
+>   `19a8a7c9185289c4bc38ff02b47a92fdaec9c42bcf5b9783b5ccb37e5abf0b13` → 刷 `userdata`（p37）
 > - `SHA256SUMS.txt` — rootfs 压缩包与 boot 镜像的 sha256
 > - **隐私清理**：rootfs 由实测系统导出后已清理：Chrome 配置/缓存/Cookies/站点登录态（含 B 站账号）、下载与 Trash、
 >   GVFS/nautilus 最近记录、蓝牙配对、admin/root `.bash_history`、root 调试脚本与测试文件、Android 残留目录；
@@ -21,7 +21,7 @@
 >   USB-C host/OTG（OTG 转接头 + USB 鼠标实测自动 host + 5.05 V 升压 + HID；接 PC 保持 RNDIS `usb0` + 充电）、
 >   开机亮度持久化（忽略熄屏暗值 40）、MT6358 电量计 + XP11H 原厂电池曲线（修 96→99 跳变）、关机超时 10 s。
 > - **rev2 修复**：① 插着充电线/USB 关机后不再自动启动 Ubuntu——initramfs 检测 `boot_reason=1` 进入关机充电模式（不挂 rootfs、不建 RNDIS）；② 开机亮度不再变成 40/1023——`xp11h-backlight` watcher 改为仅在 DPMS=On、IdleHint=no、亮度≥60 且稳定时保存，忽略空闲调暗档 40。
-> - **rev3 修复/最终版**：① 充电界面使用原厂 `logo.bin` 第 2 帧（绿色闪电电池 + 光斑背景 + 沙漏，横屏方向旋转写入 1200×1920 面板 fb0），显示约 10 s 后熄屏；短按电源键（<0.8 s 松手）亮屏约 8 s；**长按约 1.5 s（或按住 ≥0.8 s 松手）退出 helper，init 继续 RNDIS + `switch_root` 直接进 Ubuntu**（不调用在充电模式下会挂死的 `reboot()`，也不等 PMIC 10 s 硬件复位）；拔掉充电器 5 s 后自动断电。② cmdline `quiet loglevel=0 systemd.show_status=0 udev.log_level=3` + 内核 `patches/0104`（fbcon 在 quiet/loglevel=0 下仍画 logo）：开机只显示黑底 + 8 个企鹅，内核/systemd/udev 的英文日志和红字全部不在屏幕显示；从充电模式长按进系统时黑屏直接到 Phosh。③ 关闭空闲调暗 `idle-dim=false`：修复空闲约 20 s 被压到 40/1023 看起来像“亮度又还原”的问题，保持用户亮度直到 2 分钟直接 DPMS Off。④ rootfs 修掉首次启动失败/顺序环：`systemd-timesyncd.service` 完整覆盖改为 `After=dbus.socket`，`systemd-networkd.service` 加 drop-in `After=dbus.socket`，`xp11h-grow-root.service` 去掉 `Before=basic.target`；开机 journal 不再有 `Failed to connect to bus: Permission denied`、`Failed to start`、ordering cycle，`systemctl --failed` 为空。
+> - **rev3 修复/最终版**：① 充电界面使用原厂 `logo.bin` 第 2 帧（绿色闪电电池 + 光斑背景 + 沙漏，横屏方向旋转写入 1200×1920 面板 fb0），显示约 10 s 后熄屏；短按电源键（<0.8 s 松手）亮屏约 8 s；**长按约 1.5 s（或按住 ≥0.8 s 松手）退出 helper，init 继续 RNDIS + `switch_root` 直接进 Ubuntu**（不调用在充电模式下会挂死的 `reboot()`，也不等 PMIC 10 s 硬件复位）；拔掉充电器 5 s 后自动断电。② cmdline `quiet loglevel=0 systemd.show_status=0 udev.log_level=3` + 内核 `patches/0104`（fbcon 在 quiet/loglevel=0 下仍画 logo）：开机只显示黑底 + 8 个企鹅，内核/systemd/udev 的英文日志和红字全部不在屏幕显示；从充电模式长按进系统时黑屏直接到 Phosh。③ 关闭空闲调暗 `idle-dim=false`：修复空闲约 20 s 被压到 40/1023 看起来像“亮度又还原”的问题，保持用户亮度直到 2 分钟直接 DPMS Off。④ rootfs 修掉首次启动失败/顺序环：`systemd-timesyncd.service` 完整覆盖改为 `After=dbus.socket`，`systemd-networkd.service` 加 drop-in `After=dbus.socket`，`xp11h-grow-root.service` 去掉 `Before=basic.target`；开机 journal 不再有 `Failed to connect to bus: Permission denied`、`Failed to start`、ordering cycle，`systemctl --failed` 为空。⑤ 摄像头偏红修复：重编 `ipa_soft_simple.so`（`libcamera/0001-...patch`）修正 AWB 增益黑电平顺序并初始化首帧参数，去掉静态 CCM 折中。⑥ EM3071x 不再持续开红外：默认仅 ALS，读取 `in_proximity_raw` 时脉冲 PS 约 50 ms 后关闭（`patches/0105`）。
 > - 已知缺口（未完善）：护眼 IR TX 未适配；4 段带麦耳机未测；BLE 扫描被拒；摄像头画质未完全标定；
 >   OTG host 约 2 分钟后 MT6370 TCPC 中断风暴被内核禁用（换回 PC 线可能卡 host，重绑 `mt6370-tcpc.7.auto` 或重启）；
 >   杂牌 PD 充电扩展坞只充电（拒绝 DR_SWAP），HDMI 无 DP Alt Mode 不支持；Type-C 网卡未实测；ADB gadget 未做；电量计为 OCV 估算。
@@ -75,7 +75,7 @@ Release 页（最终版）：`https://github.com/stevenliuit/xp11h-ubuntu/releas
 发布资产（**不再分卷**，gzip 单文件 1.57 GiB < GitHub 2 GiB 上限）：
 
 - `boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img` — 刷到 `boot`（sha256 `46aaf65b…da049`）
-- `xp11h-rootfs-20261227.img.gz` — rootfs 镜像单文件（**1,689,147,208 字节**，sha256 `ccaaf6fc…15061`）
+- `xp11h-rootfs-20261227.img.gz` — rootfs 镜像单文件（**1,689,223,140 字节**，sha256 `dd915744…a7ca02`）
 - `SHA256SUMS.txt` — rootfs 压缩包与 boot 镜像 sha256（另有 `RELEASE_NOTES.md` 发行说明）
 
 解压（不需要合并分卷）：
@@ -91,7 +91,7 @@ gunzip -k xp11h-rootfs-20261227.img.gz   # 得到 xp11h-rootfs-20261227.img
 ```
 
 解压得到的 `xp11h-rootfs-20261227.img` 为 **4,747,952,128 字节（4528 MiB）**，ext4 label `xp11h-root`，
-sha256 `c351e69f0eec6eb961594018f8fb7ff38029dd9f3a87f8d672e735c622b3d55a`，可直接 `dd` / SP Flash Tool 刷进
+sha256 `19a8a7c9185289c4bc38ff02b47a92fdaec9c42bcf5b9783b5ccb37e5abf0b13`，可直接 `dd` / SP Flash Tool 刷进
 `userdata`（p37；首次开机会自动扩到整个分区）。镜像内 `/lib/modules/6.12.114-xp11h-wifi1/` 预装完整内核模块 + `updates/`（wifi/mpu/cpufreq/accdet/em3071x/camera/xp11h 等）。
 
 ## 刷写方法

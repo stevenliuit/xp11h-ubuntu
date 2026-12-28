@@ -1110,8 +1110,54 @@ PipeWire（WirePlumber libcamera monitor）→ xdg-desktop-portal Camera portal 
 - boot：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`，sha256
   `46aaf65bd9cc7877b3777264fedb1228c8a26d4caab46780a21f4ccbeb9da049`（33,554,432 B；Image-usb2 #27 + `0104`
   fbcon 补丁 + gauge DTB + initramfs 1,937,985 B：原厂充电图标 + exit(0) 直接 switch_root）
-- rootfs：`xp11h-rootfs-20261227.img.gz`（单文件不分卷，**1,689,147,208 字节**，sha256
+- rootfs（8.16 时）：`xp11h-rootfs-20261227.img.gz`（单文件不分卷，**1,689,147,208 字节**，sha256
   `ccaaf6fcdb08287d5723b82b37560bb927bba7e31480a0de758fbfe000615061`；解压后 4,747,952,128 字节 ext4，
-  sha256 `c351e69f0eec6eb961594018f8fb7ff38029dd9f3a87f8d672e735c622b3d55a`），与 8.15 相同（隐私清理 +
-  idle-dim=false + timesyncd/networkd/grow-root 修复）。
+  sha256 `c351e69f0eec6eb961594018f8fb7ff38029dd9f3a87f8d672e735c622b3d55a`）；8.17 再次更新为含
+  EM3071x/摄像头修复的 rootfs（见下）。
 - 其余功能（8.11–8.14）不变。
+
+### 8.17 2026-12-28：EM3071x 红外测距不再常开；摄像头偏红根因修复（AWB 黑电平顺序）
+
+**EM3071x 红外一直探测**
+- 问题：EM3071x 的 `CFG`（寄存器 0x01）原驱动 probe 时写 `0xB6`（PS 0xB0 + ALS 0x06）并一直保持，
+  PS 红外发射器在芯片内连续测量（iio-sensor-proxy 再持续轮询），所以红外不是只在需要时探测。
+- 验证寄存器位：在设备上临时 unbind 驱动后用 i2c-smbus 实测：`CFG=0x06`（仅 ALS）时 ALS 正常刷新
+  （33→35）而 PS_DATA 冻结在旧值；`CFG=0xB6` 才同时刷新 PS/ALS（说明 0x06=ALS，0xB0=PS）。
+- 修复（`patches/0105-iio-em3071x-only-pulse-proximity-on-demand.patch` + 重编
+  `updates/em3071x/em3071x.ko`）：probe/初始化只写 `CFG=0x06`（仅 ALS，无红外发射）；只有读取
+  `IIO_PROXIMITY`（`in_proximity_raw`）时才临时写 `CFG=0xB6`，`msleep(50)` 等 PS 测量，
+  读 `PS_DATA` 后立即写回 `CFG=0x06` 关闭 PS，整个操作在 mutex 内。实测重载后 ALS 正常
+  （678/680/681），proximity 按需读取 50/52，iio-sensor-proxy active。
+
+**摄像头偏红**
+- 根因确认：libcamera 0.7 软 ISP 的 `DebayerCpu` 在 CCM/增益 LUT 中**先乘 AWB 增益再在 gamma 表里减黑电平**，
+  而 `src/ipa/simple/algorithms/awb.cpp` 却用 `(sum - blackLevel*nPixels)` 的已减黑电平通道和算增益
+  `gain = (G-b)/(R-b)`；输出实际为 `gain*raw - b = (G-b) + b*(gain-1)`，增益>1 时多出 `b*(gain-1)`
+  的红色/品红偏移，越暗增益越大越偏红。原静态 CCM 对角矩阵只是按正常亮度折中。
+- 修复（`libcamera/0001-ipa-simple-fix-awb-gains-and-init-params.patch`，重编
+  `/usr/lib/aarch64-linux-gnu/libcamera/ipa/ipa_soft_simple.so`，已放入 rootfs-overlay 与 rootfs 镜像）：
+  1. `awb.cpp`：不再减黑电平偏置，直接用原始 RGB 和 `sum_g/sum_r`、`sum_g/sum_b` 计算增益
+     （与 debayer 的“先增益后减黑电平”严格匹配，输出 `gain*raw-b` 对灰世界等于 `G-b`）；
+  2. `soft_simple.cpp`：`configure()` 末尾用已配置的 blackLevel/gamma 设置 `DebayerParams` 并 `setIspParams.emit()`，
+     保证 `SoftwareIsp::debayerParams_` 在首帧前已初始化（否则首帧可能读到未初始化内存中
+     `blackLevel>1`，导致 `DebayerCpu::updateGammaTable()` 的 `gammaTable_[blackIndex]` 越界触发
+     `std::array` 断言崩溃；该问题在原 IPA 上偶发，修改 AWB 后更易暴露，日志见
+     `/usr/include/c++/15/array:210 Assertion '__n < this->size()' failed`）。
+  3. 去掉 tuning 里的静态 CCM 折中：`/usr/share/libcamera/ipa/simple/{gc8034,imx214}.yaml` 恢复标准
+     `BlackLevel/Awb/Adjust/Agc`（不启用 Ccm，也降低 CPU 开销）。
+- 构建：WSL 装 `g++-aarch64-linux-gnu`，用 Ubuntu libcamera 0.7.0 源码（GitHub v0.7.0 / Launchpad orig tar
+  与设备一致）+ 从 `libcamera-dev:arm64 0.7.0-1ubuntu2` 取公共和 IPA 头文件，直接编译
+  `src/ipa/simple/` 5 个算法 + `src/ipa/libipa/` 源文件链接设备 `libcamera.so.0.7.0` /
+  `libcamera-base.so.0.7.0` 得到 `ipa_soft_simple.so`（446,600 B，已替换设备与 rootfs-overlay）。
+- 实测：设备上部署后 `cam -c 1`（imx214）与 `cam -c 2`（gc8034）各多次 25 帧捕获均 rc=0、无崩溃：
+  imx214 R/G=0.980–0.981、B/G=0.987–0.988；gc8034 R/G=0.964–0.987、B/G=0.960–0.985（此前偏红时
+  R/G 可达 1.10–1.66）。不再依赖静态 CCM；AWB/AGC 仍未完整标定，暗光可能有轻微残差。
+
+**最终 rootfs 更新（含上述两项）**
+- `xp11h-rootfs-20261227.img.gz`：单文件 **1,689,223,140 字节**，sha256
+  `dd915744d0e9a5ae501d6e516e18fbee24c78823496d6a55cd2660754ea7ca02`；解压后 4,747,952,128 字节，
+  sha256 `19a8a7c9185289c4bc38ff02b47a92fdaec9c42bcf5b9783b5ccb37e5abf0b13`。用 debugfs 在 8.16 rootfs 中替换：
+  `/lib/modules/6.12.114-xp11h-wifi1/updates/em3071x/em3071x.ko`、
+  `/usr/lib/aarch64-linux-gnu/libcamera/ipa/ipa_soft_simple.so`、
+  `/usr/share/libcamera/ipa/simple/{gc8034,imx214}.yaml`；`e2fsck -fy` 干净（61,570 inodes，1,028,077/1,159,168 blocks），
+  `gzip -6` 重压。boot 不变（`46aaf65b…da049`）。

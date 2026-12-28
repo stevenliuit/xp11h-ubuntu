@@ -111,8 +111,10 @@
   Type-C/USB 网卡未实测（USB 2.0 上限）；ADB gadget（ffs.adb + 交叉编译 adbd）未做
 - 电量计仍为 OCV 估算（无库仑计）；亮度 watcher 依赖 Phosh/logind IdleHint
 - 最终发行版 `v2026.12.27`（rev3）资产：`boot_xp11h_wifi8_docker4_amp177_cam3_usb2_gauge.img`
-  （`46aaf65b…da049`，内核 #27 + `0104`）与 `xp11h-rootfs-20261227.img.gz`（1,689,147,208 字节，`ccaaf6fc…15061`；
-  解压后 `c351e69f…3d55a`），含原厂充电图标/按键、开机无日志仅企鹅、亮度 `idle-dim=false`、timesyncd/networkd/grow-root 顺序修复
+  （`46aaf65b…da049`，内核 #27 + `0104`）与 `xp11h-rootfs-20261227.img.gz`（1,689,223,140 字节，`dd915744…a7ca02`；
+  解压后 `19a8a7c9…abf0b13`），含原厂充电图标/按键、开机无日志仅企鹅、亮度 `idle-dim=false`、timesyncd/networkd/grow-root 顺序修复、摄像头 AWB 偏红修复（重编 `ipa_soft_simple.so`）、EM3071x 距离红外按需脉冲（`patches/0105`）
+- 相机偏红根因与修复：libcamera 0.7 软 ISP 在 debayer 中先乘 AWB 增益再减黑电平，原 AWB 却用 `(sum - black)` 算增益，导致增益>1 时多出 `black*(gain-1)` 偏红；修 `awb.cpp` 用原始 sum（`sum_g/sum_r`）并在 `soft_simple.cpp` configure 末尾发布初始 `DebayerParams`（修首帧未初始化导致的 `gammaTable_` 越界崩溃）；`ipa_soft_simple.so` 预编译放在 `rootfs-overlay/usr/lib/aarch64-linux-gnu/libcamera/ipa/`，源码补丁在 `libcamera/0001-...patch`。tuning yaml 不再加 CCM 对角矩阵。
+- EM3071x：`CFG=0x06` 只开 ALS；`IIO_PROXIMITY` 读取时临时写 `0xB6` 脉冲约 50 ms 后恢复 `0x06`（PS 红外发射不再常开），`patches/0105` + 更新 `em3071x.ko`。
 
 ### 参考源码（同 SoC，OPPO 开源内核）
 
